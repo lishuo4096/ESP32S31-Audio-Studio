@@ -1,0 +1,2877 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ESP32-S31 Audio Studio</title>
+<style>
+:root {
+  /* Default Theme: LX Mint (落雪薄荷青) */
+  --accent: #2D9D78;
+  --accent-hover: #248464;
+  --accent-soft: #EBF6F1;
+  --accent-mid: #CBE8DC;
+  --rail-bg: #F2F7F5;
+  --sec-bg: #FAFDFC;
+  --main-bg: #FFFFFF;
+  --subtle-bg: #F8F9FA;
+  --hover-bg: #F1F4F3;
+  --border: #EAEFEF;
+  --border-strong: #D5DEDC;
+  --text: #222629;
+  --text-sec: #68737D;
+  --text-muted: #98A2AB;
+  --ok: #2D9D78;
+  --warn: #C98200;
+  --err: #D13438;
+  --radius: 6px;
+  --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --mono: "Cascadia Mono", "Consolas", monospace;
+}
+body[data-theme="blue"] {
+  --accent: #3574B8;
+  --accent-hover: #2A5F99;
+  --accent-soft: #EDF4FB;
+  --accent-mid: #CBE0F5;
+  --rail-bg: #F2F5F9;
+  --sec-bg: #FAFCFE;
+  --hover-bg: #EFF3F7;
+  --border: #E8EDF2;
+  --border-strong: #D2DCE6;
+}
+body[data-theme="slate"] {
+  --accent: #475569;
+  --accent-hover: #334155;
+  --accent-soft: #F1F5F9;
+  --accent-mid: #CBD5E1;
+  --rail-bg: #F4F5F7;
+  --sec-bg: #FAFAFB;
+  --hover-bg: #ECEEF1;
+  --border: #E6E8EC;
+  --border-strong: #CFD4DC;
+}
+
+* { box-sizing: border-box; user-select: none; }
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%;
+  background: var(--main-bg); color: var(--text);
+  font-family: var(--font); font-size: 13px; line-height: 1.5;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+input, textarea, select, pre, code { user-select: text; font-family: inherit; }
+.num { font-variant-numeric: tabular-nums; }
+.ellip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Subtle outer hairline for frameless borderless window */
+.shell {
+  display: flex; width: 100%; height: 100vh;
+  border: 1px solid var(--border); background: var(--main-bg);
+  overflow: hidden;
+}
+
+/* ==================== 1. Navigation Rail (60px, LX Music style) ==================== */
+.rail {
+  width: 60px; flex-shrink: 0;
+  background: var(--rail-bg); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; align-items: center;
+  padding: 10px 0 12px; gap: 4px;
+}
+.rail-brand {
+  height: 36px; width: 100%; display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 14px; letter-spacing: 1px; color: var(--accent);
+  cursor: default; margin-bottom: 6px;
+}
+.rail-btn {
+  width: 44px; height: 44px; border-radius: 8px; border: none;
+  background: transparent; color: var(--text-sec);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; position: relative; transition: background 0.14s, color 0.14s;
+}
+.rail-btn svg { width: 21px; height: 21px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.rail-btn:hover { background: var(--accent-soft); color: var(--accent); }
+.rail-btn.active { background: var(--accent-soft); color: var(--accent); }
+.rail-btn.active::before {
+  content: ""; position: absolute; left: -8px; top: 10px; bottom: 10px;
+  width: 3px; border-radius: 0 2px 2px 0; background: var(--accent);
+}
+.rail-spacer { flex: 1; }
+
+/* ==================== 2. Main Shell (Titlebar + View Area) ==================== */
+.stage { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--main-bg); }
+
+.titlebar {
+  height: 44px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 8px 0 20px; border-bottom: 1px solid var(--border);
+  background: var(--main-bg);
+}
+.tb-drag { flex: 1; height: 100%; display: flex; align-items: center; gap: 14px; min-width: 0; }
+.tb-title { font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; }
+.tb-meta { font-size: 12px; color: var(--text-sec); display: flex; align-items: center; gap: 8px; min-width: 0; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: #B8C0C8; flex-shrink: 0; }
+.status-dot.on { background: var(--ok); }
+.status-dot.warn { background: var(--warn); }
+
+.win-ctrls { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.win-btn {
+  width: 36px; height: 32px; border: none; border-radius: 5px;
+  background: transparent; color: var(--text-sec); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; transition: background 0.12s, color 0.12s;
+}
+.win-btn svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+.win-btn:hover { background: var(--hover-bg); color: var(--text); }
+.win-btn.close:hover { background: #FDECEC; color: var(--err); }
+
+/* Views */
+.views { flex: 1; min-height: 0; position: relative; }
+.view { display: none; width: 100%; height: 100%; overflow: hidden; }
+.view.active { display: flex; }
+.view-scroll { flex: 1; overflow-y: auto; padding: 22px 28px 32px; min-width: 0; }
+
+/* Flat Minimalist Sections (no heavy card boxes!) */
+.sec-block { padding: 16px 0; border-bottom: 1px solid var(--border); }
+.sec-block:first-child { padding-top: 0; }
+.sec-block:last-child { border-bottom: none; }
+.sec-title {
+  font-size: 14px; font-weight: 600; color: var(--text);
+  margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.sec-sub { font-size: 12px; font-weight: 400; color: var(--text-sec); }
+
+/* Controls (min 12px font!) */
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+.btn {
+  height: 32px; padding: 0 13px; border-radius: var(--radius);
+  border: 1px solid var(--border-strong); background: var(--main-bg); color: var(--text);
+  font-size: 12.5px; font-weight: 500; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  white-space: nowrap; transition: background 0.12s, border-color 0.12s, color 0.12s;
+  position: relative;
+}
+.btn:hover { background: var(--hover-bg); border-color: #C2CDD6; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-accent { background: var(--accent); border-color: var(--accent); color: #FFFFFF; }
+.btn-accent:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-soft { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+.btn-soft:hover { background: var(--accent-mid); }
+.btn-ghost { border-color: transparent; background: transparent; color: var(--text-sec); }
+.btn-ghost:hover { background: var(--hover-bg); color: var(--text); }
+.btn-danger-ghost { border-color: transparent; background: transparent; color: var(--err); }
+.btn-danger-ghost:hover { background: #FDECEC; }
+.btn-sm { height: 28px; padding: 0 10px; font-size: 12px; }
+
+.unsaved-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--err);
+  position: absolute; top: -2px; right: -2px; display: none;
+}
+.unsaved-dot.show { display: block; }
+
+select, input[type="text"], input[type="number"] {
+  height: 32px; padding: 0 9px; border: 1px solid var(--border-strong);
+  border-radius: var(--radius); background: var(--main-bg); color: var(--text); font-size: 12.5px;
+}
+select:focus, input[type="text"]:focus, input[type="number"]:focus {
+  outline: none; border-color: var(--accent);
+}
+input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+
+/* Minimal Flat Toggle */
+.toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; color: var(--text); }
+.toggle input { display: none; }
+.toggle-track {
+  width: 36px; height: 20px; border-radius: 10px; background: #D7DFE6;
+  position: relative; transition: background 0.16s; flex-shrink: 0;
+}
+.toggle-track::after {
+  content: ""; position: absolute; left: 3px; top: 3px;
+  width: 14px; height: 14px; border-radius: 50%; background: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.16); transition: transform 0.16s;
+}
+.toggle input:checked + .toggle-track { background: var(--accent); }
+.toggle input:checked + .toggle-track::after { transform: translateX(16px); }
+.toggle input:disabled + .toggle-track { opacity: 0.55; }
+
+/* Segmented Tabs (LX underline / subtle fill style) */
+.seg-flat { display: inline-flex; gap: 4px; background: var(--subtle-bg); padding: 3px; border-radius: 7px; }
+.seg-flat button {
+  border: none; background: transparent; color: var(--text-sec);
+  padding: 5px 12px; border-radius: 5px; font-size: 12px; font-weight: 500;
+  cursor: pointer; white-space: nowrap; transition: all 0.12s;
+}
+.seg-flat button:hover { color: var(--text); }
+.seg-flat button.active { background: var(--main-bg); color: var(--accent); box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+
+.tag-subtle {
+  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 4px;
+  font-size: 12px; background: var(--subtle-bg); color: var(--text-sec);
+}
+.tag-accent { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+
+/* ==================== VIEW 1: DEVICE SELECTOR (Physics Spring Tiles) ==================== */
+.dev-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 18px; margin-top: 14px;
+}
+.dev-tile {
+  background: var(--subtle-bg); border: 1.5px solid transparent;
+  border-radius: 12px; padding: 22px 20px; cursor: grab;
+  display: flex; flex-direction: column; gap: 14px;
+  position: relative; will-change: transform;
+  transition: border-color 0.18s, background 0.18s, box-shadow 0.18s;
+}
+.dev-tile:hover { background: var(--hover-bg); }
+.dev-tile.active {
+  background: var(--main-bg); border-color: var(--accent);
+  box-shadow: 0 6px 20px rgba(45,157,120,0.09);
+}
+.dev-tile.grabbing { cursor: grabbing; z-index: 10; box-shadow: 0 14px 32px rgba(0,0,0,0.10); }
+.dev-tile-icon {
+  width: 52px; height: 52px; border-radius: 12px; background: var(--accent-soft);
+  color: var(--accent); display: flex; align-items: center; justify-content: center;
+}
+.dev-tile-icon svg { width: 28px; height: 28px; stroke: currentColor; fill: none; stroke-width: 1.7; }
+.dev-tile-name { font-size: 15px; font-weight: 600; color: var(--text); }
+.dev-tile-sub { font-size: 12px; color: var(--text-sec); }
+
+/* ==================== VIEW 2: BLUETOOTH & CODEC (Secondary Sidebar) ==================== */
+.bt-layout { display: flex; width: 100%; height: 100%; min-width: 0; }
+.sec-sidebar {
+  width: 228px; flex-shrink: 0; background: var(--sec-bg);
+  border-right: 1px solid var(--border); display: flex; flex-direction: column;
+}
+.sec-sb-hdr {
+  padding: 14px 14px 10px; display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+.sec-sb-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.pair-btn {
+  width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border-strong);
+  background: var(--main-bg); color: var(--accent); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; font-size: 17px; line-height: 1;
+}
+.pair-btn:hover { background: var(--accent-soft); border-color: var(--accent); }
+.paired-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 3px; }
+.paired-item {
+  display: flex; align-items: center; gap: 10px; padding: 10px 10px;
+  border-radius: 8px; cursor: pointer; transition: background 0.12s;
+}
+.paired-item:hover { background: var(--hover-bg); }
+.paired-item.active { background: var(--accent-soft); color: var(--accent); }
+.paired-ico { width: 20px; height: 20px; flex-shrink: 0; color: var(--text-sec); }
+.paired-item.active .paired-ico { color: var(--accent); }
+.paired-info { flex: 1; min-width: 0; }
+.paired-name { font-size: 13px; font-weight: 500; }
+.paired-sub { font-size: 12px; color: var(--text-muted); }
+
+.bt-main { flex: 1; overflow-y: auto; padding: 22px 28px 32px; min-width: 0; }
+.kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; }
+.kv-cell-lbl { font-size: 12px; color: var(--text-sec); margin-bottom: 3px; }
+.kv-cell-val { font-size: 14px; font-weight: 600; color: var(--text); }
+
+/* Spinner for Dual-Mode LE Audio transition */
+.spin {
+  width: 13px; height: 13px; border: 2px solid var(--accent-mid);
+  border-top-color: var(--accent); border-radius: 50%;
+  display: inline-block; animation: rot 0.7s linear infinite;
+}
+@keyframes rot { to { transform: rotate(360deg); } }
+
+/* ==================== VIEW 3: MODULAR DSP V2 RACK ==================== */
+.dsp-view { flex-direction: column; width: 100%; height: 100%; }
+.dsp-bar {
+  padding: 12px 24px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  background: var(--main-bg); flex-shrink: 0;
+}
+
+/* Thresholded Dual-Core / DSP Headroom Progress Bar */
+.cpu-pill {
+  display: flex; align-items: center; gap: 10px; padding: 5px 11px;
+  border-radius: 6px; background: var(--subtle-bg); cursor: help; position: relative;
+}
+.core-bars { display: flex; align-items: center; gap: 10px; }
+.core-mini { display: flex; align-items: center; gap: 5px; }
+.core-mini-lbl { font-size: 12px; color: var(--text-sec); font-weight: 500; }
+.cpu-bar-track { width: 52px; height: 6px; border-radius: 3px; background: #E3E8EC; overflow: hidden; }
+.cpu-bar-fill { height: 100%; width: 0%; background: var(--ok); transition: width 0.25s, background 0.25s; }
+.cpu-bar-fill.warn { background: var(--warn); }
+.cpu-bar-fill.crit { background: var(--err); }
+.cpu-txt { font-size: 12px; color: var(--text-sec); white-space: nowrap; }
+.cpu-tooltip {
+  display: none; position: absolute; right: 0; top: 38px; z-index: 120;
+  width: 288px; background: #FFFFFF; border: 1px solid var(--border-strong);
+  border-radius: 8px; padding: 11px 13px; box-shadow: 0 8px 24px rgba(0,0,0,0.10);
+  font-size: 12px; color: var(--text);
+}
+.cpu-pill:hover .cpu-tooltip { display: block; }
+.cpu-tt-row { display: flex; justify-content: space-between; padding: 2px 0; color: var(--text-sec); }
+.cpu-tt-row b { color: var(--text); font-weight: 600; }
+.cpu-tt-note {
+  margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--border);
+  font-size: 12px; color: var(--text-sec); line-height: 1.45;
+}
+
+/* Empty state & Visual Codec Capabilities Cards */
+.empty-center {
+  height: 100%; min-height: 360px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 10px; color: var(--text-muted);
+}
+.empty-center svg { width: 42px; height: 42px; stroke: currentColor; fill: none; stroke-width: 1.4; opacity: 0.6; }
+.empty-center-title { font-size: 15px; font-weight: 500; color: var(--text-sec); }
+.caps-list { display: flex; flex-direction: column; gap: 10px; max-height: 340px; overflow-y: auto; }
+.cap-card {
+  display: flex; align-items: center; gap: 14px; padding: 11px 13px;
+  border-radius: 8px; background: var(--subtle-bg); border: 1px solid var(--border);
+}
+.cap-card.unsup { opacity: 0.62; }
+.cap-logo {
+  width: 72px; height: 36px; border-radius: 6px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 700; letter-spacing: 0.5px;
+}
+.cap-info { flex: 1; min-width: 0; }
+.cap-name { font-size: 13.5px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 8px; }
+.cap-desc { font-size: 12px; color: var(--text-sec); margin-top: 2px; }
+.cap-meta { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+/* More (...) Dropdown Menu */
+.menu-wrap { position: relative; }
+.dropdown {
+  display: none; position: absolute; right: 0; top: 34px; z-index: 130;
+  min-width: 176px; background: #FFFFFF; border: 1px solid var(--border-strong);
+  border-radius: 8px; padding: 5px; box-shadow: 0 8px 24px rgba(0,0,0,0.10);
+}
+.dropdown.open { display: block; }
+.dd-item {
+  width: 100%; border: none; background: transparent; text-align: left;
+  padding: 7px 10px; border-radius: 5px; font-size: 12.5px; color: var(--text);
+  cursor: pointer; display: flex; align-items: center; gap: 8px;
+}
+.dd-item:hover { background: var(--hover-bg); }
+
+/* De-cluttered Modular Signal Chain Rack (Responsive, NEVER clips Add button) */
+.rack-strip {
+  padding: 14px 24px; border-bottom: 1px solid var(--border);
+  background: var(--subtle-bg); flex-shrink: 0;
+}
+.rack-flow {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.rack-io {
+  min-height: 52px; padding: 6px 12px; border-radius: 8px;
+  border: 1px solid var(--border-strong); background: var(--main-bg);
+  display: inline-flex; align-items: center; gap: 9px; font-size: 12px; color: var(--text);
+  max-width: 240px;
+}
+.rack-io-ico { width: 18px; height: 18px; flex-shrink: 0; color: var(--text-sec); }
+.rack-io-meta { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.rack-io-title { font-size: 12.5px; font-weight: 600; color: var(--text); line-height: 1.2; }
+.rack-io-sub { font-size: 11px; color: var(--text-muted); line-height: 1.2; display: flex; align-items: center; gap: 5px; }
+.rack-codec-mini { display: inline-flex; align-items: center; flex-shrink: 0; }
+.rack-arrow-wrap {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  min-width: 22px; gap: 1px; color: #9BA5B0; user-select: none;
+}
+.rack-arrow-tag {
+  font-size: 10px; font-weight: 600; letter-spacing: 0.3px; color: var(--text-muted);
+  line-height: 1; white-space: nowrap;
+}
+.rack-arrow { color: #B4BEC8; font-size: 13px; line-height: 1; }
+.slot-card {
+  height: 52px; min-width: 112px; max-width: 164px; padding: 0 12px;
+  background: var(--main-bg); border: 1.5px solid var(--border);
+  border-radius: 8px; cursor: grab; position: relative;
+  display: inline-flex; align-items: center; gap: 8px;
+  transition: border-color 0.14s, opacity 0.14s, box-shadow 0.14s;
+}
+.slot-card:hover { border-color: var(--accent-mid); }
+.slot-card.selected { border-color: var(--accent); box-shadow: 0 2px 10px rgba(45,157,120,0.10); }
+.slot-card.bypassed { opacity: 0.56; }
+.slot-card.dragging { opacity: 0.3; border-style: dashed; }
+.slot-card.drag-over { border-left: 3px solid var(--accent); }
+.slot-color { width: 3px; height: 24px; border-radius: 2px; flex-shrink: 0; }
+.slot-name { font-size: 13px; font-weight: 500; flex: 1; min-width: 0; }
+.slot-dot {
+  width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid #B5BFC8;
+  background: transparent; cursor: pointer; flex-shrink: 0; padding: 0;
+}
+.slot-dot.on { background: var(--ok); border-color: var(--ok); }
+/* Hover-only floating Duplicate & Delete actions */
+.slot-hover-acts {
+  position: absolute; top: -11px; right: 6px; display: none; gap: 3px;
+  background: #FFFFFF; border: 1px solid var(--border-strong); border-radius: 5px;
+  padding: 1px 3px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+}
+.slot-card:hover .slot-hover-acts { display: flex; }
+.slot-hbtn {
+  border: none; background: transparent; color: var(--text-sec);
+  font-size: 12px; cursor: pointer; padding: 1px 5px; border-radius: 3px; line-height: 1.2;
+}
+.slot-hbtn:hover { background: var(--hover-bg); color: var(--text); }
+.slot-hbtn.del:hover { background: #FDECEC; color: var(--err); }
+
+.add-slot-btn {
+  height: 52px; padding: 0 14px; border-radius: 8px;
+  border: 1.5px dashed var(--accent-mid); background: var(--accent-soft);
+  color: var(--accent); font-size: 12.5px; font-weight: 500; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.add-slot-btn:hover { background: var(--accent-mid); }
+
+/* Inspector & Visualizers */
+.dsp-editor { flex: 1; overflow-y: auto; padding: 18px 24px 28px; min-height: 0; }
+.viz-split {
+  display: grid; grid-template-columns: minmax(300px, 1.15fr) minmax(280px, 1fr);
+  gap: 20px; align-items: start;
+}
+@media (max-width: 920px) {
+  .viz-split { grid-template-columns: 1fr; }
+}
+.canvas-box {
+  width: 100%; height: 248px; border: 1px solid var(--border);
+  border-radius: 8px; background: #FFFFFF; position: relative; overflow: hidden;
+}
+.canvas-box canvas { width: 100%; height: 100%; display: block; }
+
+.param-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.p-item { padding: 10px 12px; border-radius: 8px; background: var(--subtle-bg); }
+.p-lbl { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; color: var(--text-sec); }
+.p-lbl b { color: var(--text); font-weight: 600; }
+.p-item input[type="range"] { width: 100%; }
+
+/* PEQ Compact Band Table */
+.band-tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 12px; }
+.band-tbl th { text-align: left; padding: 6px 6px; color: var(--text-sec); border-bottom: 1px solid var(--border); font-weight: 500; }
+.band-tbl td { padding: 4px 5px; border-bottom: 1px solid #F3F5F7; }
+.band-tbl input[type="number"], .band-tbl select { height: 26px; font-size: 12px; padding: 0 5px; }
+
+/* DRC Vertical GR Meter alongside Canvas */
+.drc-canvas-row { display: flex; gap: 10px; align-items: stretch; }
+.gr-meter-col {
+  width: 28px; flex-shrink: 0; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--subtle-bg); display: flex; flex-direction: column; align-items: center;
+  padding: 6px 4px; justify-content: space-between;
+}
+.gr-vtrack { flex: 1; width: 8px; background: #E4E9EE; border-radius: 4px; overflow: hidden; position: relative; margin: 4px 0; }
+.gr-vfill { position: absolute; top: 0; left: 0; right: 0; height: 0%; background: var(--warn); transition: height 0.08s; }
+.gr-vfill.lim { background: var(--err); }
+.gr-vtxt { font-size: 12px; font-weight: 600; color: var(--text-sec); }
+
+/* ==================== VIEW 4: CLI CONSOLE ==================== */
+.cli-out {
+  background: var(--subtle-bg); border: 1px solid var(--border); border-radius: 8px;
+  padding: 12px 14px; font-family: var(--mono); font-size: 12px; line-height: 1.5;
+  height: 280px; overflow-y: auto; white-space: pre-wrap; color: var(--text); margin-top: 10px;
+}
+
+/* ==================== VIEW 5: SETTINGS ==================== */
+.setting-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 12px 0; border-bottom: 1px solid #F2F4F6;
+}
+.setting-row:last-child { border-bottom: none; }
+.setting-lbl { font-size: 13px; font-weight: 500; color: var(--text); }
+.setting-desc { font-size: 12px; color: var(--text-sec); margin-top: 2px; }
+.prog-track { width: 100%; height: 7px; background: #EAEFF2; border-radius: 4px; overflow: hidden; }
+.prog-bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.15s; }
+
+/* Context Menu & Modals */
+.ctx-menu {
+  display: none; position: fixed; z-index: 950; min-width: 148px;
+  background: #FFFFFF; border: 1px solid var(--border-strong); border-radius: 8px;
+  padding: 5px; box-shadow: 0 10px 28px rgba(0,0,0,0.12);
+}
+.ctx-menu.open { display: block; }
+.modal-bg {
+  position: fixed; inset: 0; background: rgba(15,23,42,0.24); z-index: 900;
+  display: none; align-items: center; justify-content: center;
+}
+.modal-bg.open { display: flex; }
+.modal {
+  width: 520px; max-width: 90vw; background: #FFFFFF; border-radius: 10px;
+  border: 1px solid var(--border); padding: 18px 20px;
+  box-shadow: 0 16px 40px rgba(0,0,0,0.14);
+}
+.modal-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.modal-title { font-size: 15px; font-weight: 600; }
+.modal textarea {
+  width: 100%; height: 190px; font-family: var(--mono); font-size: 12px;
+  border: 1px solid var(--border-strong); border-radius: 6px; padding: 10px; resize: vertical;
+}
+.scan-list { max-height: 260px; overflow-y: auto; border-top: 1px solid var(--border); margin-top: 10px; }
+.scan-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 6px; border-bottom: 1px solid #F3F5F7;
+}
+.scan-row:hover { background: var(--subtle-bg); }
+
+.toast {
+  position: fixed; right: 20px; bottom: 18px; z-index: 999;
+  background: #222629; color: #FFFFFF; padding: 8px 14px; border-radius: 6px;
+  font-size: 12.5px; box-shadow: 0 6px 18px rgba(0,0,0,0.16);
+  opacity: 0; pointer-events: none; transform: translateY(8px); transition: all 0.16s;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body data-theme="mint">
+<div class="shell">
+  <!-- ==================== NAVIGATION RAIL (60px) ==================== -->
+  <aside class="rail">
+    <div class="rail-brand" title="ESP32-S31 Audio Studio">S31</div>
+
+    <!-- 1. Device (Abstract USB Dongle + Espressif wave motif) -->
+    <button class="rail-btn" data-view="device" onclick="switchView('device')" data-i18n-title="nav_device">
+      <svg viewBox="0 0 24 24">
+        <rect x="6" y="8" width="12" height="12" rx="2.5"></rect>
+        <path d="M9 8V4h6v4"></path>
+        <path d="M9.5 14a2.5 2.5 0 0 1 5 0"></path>
+        <circle cx="12" cy="16.5" r="0.9" fill="currentColor" stroke="none"></circle>
+      </svg>
+    </button>
+
+    <!-- 2. Bluetooth & Codec -->
+    <button class="rail-btn active" data-view="bt" onclick="switchView('bt')" data-i18n-title="nav_bt">
+      <svg viewBox="0 0 24 24">
+        <path d="M7 7l10 10-5 4V3l5 4L7 17"></path>
+      </svg>
+    </button>
+
+    <!-- 3. Modular DSP Rack -->
+    <button class="rail-btn" data-view="dsp" onclick="switchView('dsp')" data-i18n-title="nav_dsp">
+      <svg viewBox="0 0 24 24">
+        <line x1="5" y1="20" x2="5" y2="13"></line><line x1="5" y1="9" x2="5" y2="4"></line><circle cx="5" cy="11" r="2"></circle>
+        <line x1="12" y1="20" x2="12" y2="16"></line><line x1="12" y1="12" x2="12" y2="4"></line><circle cx="12" cy="14" r="2"></circle>
+        <line x1="19" y1="20" x2="19" y2="10"></line><line x1="19" y1="6" x2="19" y2="4"></line><circle cx="19" cy="8" r="2"></circle>
+      </svg>
+    </button>
+
+    <!-- 4. CLI Console & Advanced -->
+    <button class="rail-btn" data-view="console" onclick="switchView('console')" data-i18n-title="nav_console">
+      <svg viewBox="0 0 24 24">
+        <polyline points="4 17 10 11 4 5"></polyline>
+        <line x1="12" y1="19" x2="20" y2="19"></line>
+      </svg>
+    </button>
+
+    <div class="rail-spacer"></div>
+
+    <!-- Bottom: Settings -->
+    <button class="rail-btn" data-view="settings" onclick="switchView('settings')" data-i18n-title="nav_settings">
+      <svg viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+      </svg>
+    </button>
+  </aside>
+
+  <!-- ==================== MAIN STAGE ==================== -->
+  <div class="stage">
+    <!-- Custom Frameless Titlebar integrated into pure white top -->
+    <header class="titlebar">
+      <div class="tb-drag" id="tbDrag">
+        <span class="tb-title" id="tbTitle">蓝牙与编码</span>
+        <span class="tb-meta num ellip">
+          <span class="status-dot" id="tbDot"></span>
+          <span id="tbDevName" class="ellip">正在连接设备...</span>
+        </span>
+      </div>
+      <div class="win-ctrls">
+        <button class="win-btn" onclick="rpc('win_min')" title="Minimize">
+          <svg viewBox="0 0 12 12"><line x1="2" y1="6" x2="10" y2="6"></line></svg>
+        </button>
+        <button class="win-btn" id="btnMax" onclick="rpc('win_max')" title="Maximize">
+          <svg viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" rx="1"></rect></svg>
+        </button>
+        <button class="win-btn close" onclick="rpc('win_close')" title="Close">
+          <svg viewBox="0 0 12 12"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"></line><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"></line></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="views">
+      <!-- ==================== VIEW 1: DEVICE ==================== -->
+      <section id="view-device" class="view">
+        <div class="view-scroll">
+          <div class="sec-block">
+            <div class="sec-title">
+              <span data-i18n="dev_heading">已接入硬件设备</span>
+              <button class="btn btn-sm" onclick="refreshDevices()" data-i18n="btn_refresh">刷新设备</button>
+            </div>
+            <div id="devGrid" class="dev-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2: BLUETOOTH & CODEC ==================== -->
+      <section id="view-bt" class="view active">
+        <div class="bt-layout">
+          <!-- Secondary Sidebar: Paired Devices (TX mode) -->
+          <aside class="sec-sidebar" id="btSecSidebar">
+            <div class="sec-sb-hdr">
+              <span class="sec-sb-title" data-i18n="bt_paired_list">已配对设备</span>
+              <button class="pair-btn" onclick="openPairModal()" data-i18n-title="bt_pair_new">+</button>
+            </div>
+            <div id="pairedList" class="paired-list"></div>
+          </aside>
+
+          <!-- Right Main Content -->
+          <div class="bt-main">
+            <!-- TX Mode -->
+            <div id="txBtPane">
+              <!-- Clean Empty State when no device is connected and none selected -->
+              <div id="btEmptyPane" class="empty-center">
+                <svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2"></path><rect x="3" y="13" width="4" height="7" rx="1.5"></rect><rect x="17" y="13" width="4" height="7" rx="1.5"></rect></svg>
+                <div class="empty-center-title" data-i18n="bt_no_device">未连接设备</div>
+              </div>
+
+              <!-- Selected Disconnected Paired Device Detail View -->
+              <div id="btSelectedIdlePane" style="display:none">
+                <div class="sec-block">
+                  <div class="sec-title">
+                    <div class="row" style="gap:8px">
+                      <span id="selPeerName" style="font-size:17px;font-weight:600">--</span>
+                      <span class="tag-subtle" id="selPeerCat">--</span>
+                    </div>
+                    <div class="row">
+                      <button class="btn btn-accent btn-sm" onclick="connectSelectedPeer()" data-i18n="btn_connect_active">主动连接</button>
+                      <button class="btn btn-sm btn-danger-ghost" onclick="forgetSelectedPeer()" data-i18n="btn_unpair">取消配对</button>
+                    </div>
+                  </div>
+                  <div class="kv-grid num">
+                    <div><div class="kv-cell-lbl" data-i18n="lbl_status">连接状态</div><div class="kv-cell-val" data-i18n="bt_not_connected">未连接</div></div>
+                    <div><div class="kv-cell-lbl" data-i18n="lbl_mac">MAC 地址</div><div class="kv-cell-val" id="selPeerMac">--</div></div>
+                    <div><div class="kv-cell-lbl" data-i18n="lbl_pref_codec">偏好编码</div><div class="kv-cell-val" id="selPeerPref">--</div></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Active Connected Device View -->
+              <div id="btConnectedPane" style="display:none">
+                <div class="sec-block">
+                  <div class="sec-title">
+                    <div class="row" style="gap:8px">
+                      <span id="btHeroName" style="font-size:17px;font-weight:600">--</span>
+                      <span class="tag-subtle tag-accent" id="btProtoBadge">A2DP</span>
+                      <span class="tag-subtle num" id="btBattBadge" style="display:none"></span>
+                    </div>
+                    <div class="row">
+                      <button class="btn btn-sm" onclick="disconnectActivePeer()" data-i18n="btn_disconnect">断开连接</button>
+                      <button class="btn btn-sm btn-danger-ghost" onclick="forgetActivePeer()" data-i18n="btn_unpair">取消配对</button>
+                    </div>
+                  </div>
+                  <div class="kv-grid num">
+                    <div><div class="kv-cell-lbl" data-i18n="lbl_status">连接状态</div><div class="kv-cell-val" id="btStateVal">--</div></div>
+                    <div><div class="kv-cell-lbl" data-i18n="lbl_mac">MAC 地址</div><div class="kv-cell-val" id="btMacVal">--</div></div>
+                    <div><div class="kv-cell-lbl" data-i18n="lbl_active_codec">当前编码与码率</div><div class="kv-cell-val" id="btCodecVal">--</div></div>
+                    <div><div class="kv-cell-lbl" data-i18n="lbl_avrcp_vol">AVRCP 绝对音量</div><div class="kv-cell-val" id="btVolStat">--</div></div>
+                  </div>
+                </div>
+
+                <!-- Unified Dual-Mode LE Audio Toggle (only shown when headset supports BLE Audio) -->
+                <div class="sec-block" id="leModeRow" style="display:none">
+                  <div class="row-between">
+                    <div>
+                      <div style="font-weight:600" data-i18n="bt_le_toggle_title">低功耗蓝牙音频 (LE Audio)</div>
+                      <div style="font-size:12px;color:var(--text-sec)" id="leModeSub" data-i18n="bt_le_toggle_desc">切换到 BLE Audio，获得超低延迟</div>
+                    </div>
+                    <div class="row">
+                      <span id="leSwitchingTag" style="display:none;font-size:12px;color:var(--accent);align-items:center;gap:6px">
+                        <span class="spin"></span><span data-i18n="bt_switching">切换中...</span>
+                      </span>
+                      <label class="toggle">
+                        <input id="leModeSwitch" type="checkbox" onchange="onLeModeToggle(this.checked)" />
+                        <span class="toggle-track"></span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Codec & Bitrate Section (Classic A2DP vs LE Audio adaptive) -->
+                <div class="sec-block">
+                  <div class="sec-title">
+                    <span data-i18n="bt_codec_heading">编码格式与码率</span>
+                    <button class="btn btn-sm btn-ghost" id="btnViewCaps" onclick="showCapsModal()" data-i18n="btn_caps">查看耳机能力</button>
+                  </div>
+
+                  <!-- Classic A2DP Codec Controls -->
+                  <div id="classicCodecZone">
+                    <div class="row" style="margin-bottom:14px">
+                      <select id="codecSel" onchange="onCodecSelChange()" style="min-width:155px">
+                        <option value="0">Auto (自动最佳)</option>
+                        <option value="1">LDAC</option>
+                        <option value="4">LHDC V5</option>
+                        <option value="5">aptX HD</option>
+                        <option value="6">aptX</option>
+                        <option value="7">aptX LL</option>
+                        <option value="2">AAC-LC</option>
+                        <option value="3">SBC</option>
+                      </select>
+                      <select id="rateSel" style="min-width:110px">
+                        <option value="0">Auto</option>
+                        <option value="44100">44.1 kHz</option>
+                        <option value="48000">48 kHz</option>
+                        <option value="88200">88.2 kHz</option>
+                        <option value="96000">96 kHz</option>
+                      </select>
+                      <button class="btn btn-accent" onclick="applyClassicCodec()" data-i18n="btn_apply_codec">应用编码</button>
+                    </div>
+
+                    <!-- Dynamic Codec Detail Strip (hidden unless matching codec is selected or active!) -->
+                    <div id="optLdac" class="p-item" style="display:none;margin-bottom:10px">
+                      <div class="p-lbl"><span data-i18n="ldac_q_lbl">LDAC 实时码率档位</span><b>HQ 990k / SQ 660k / MQ 330k</b></div>
+                      <div class="seg-flat">
+                        <button data-eqmid="0" onclick="setLdacEqmid(0)">HQ · 990k</button>
+                        <button data-eqmid="1" onclick="setLdacEqmid(1)">SQ · 660k</button>
+                        <button data-eqmid="2" onclick="setLdacEqmid(2)">MQ · 330k</button>
+                      </div>
+                    </div>
+                    <div id="optLhdc" class="p-item" style="display:none;margin-bottom:10px">
+                      <div class="p-lbl"><span data-i18n="lhdc_q_lbl">LHDC V5 实时码率</span></div>
+                      <select id="lhdcQSel" onchange="rpc('bt_set_lhdc',{quality:+this.value}).then(()=>toast(t('toast_applied')))">
+                        <option value="13">Auto ABR</option><option value="3">256 kbps</option><option value="4">320 kbps</option>
+                        <option value="5">400 kbps</option><option value="6">500 kbps</option><option value="7">900 kbps</option><option value="8">1000 kbps</option>
+                      </select>
+                    </div>
+                    <div id="optAac" class="p-item" style="display:none;margin-bottom:10px">
+                      <div class="p-lbl"><span data-i18n="aac_kbps_lbl">AAC 目标码率</span><b id="aacKbpsLbl" class="num">256 kbps</b></div>
+                      <input id="aacSlider" type="range" min="24" max="320" step="8" value="256"
+                        oninput="markAacEditing();document.getElementById('aacKbpsLbl').textContent=this.value+' kbps'"
+                        onchange="applyAacParams()" />
+                      <div class="row" style="margin-top:8px">
+                        <label class="toggle"><input id="aacVbr" type="checkbox" onchange="applyAacParams()" /><span class="toggle-track"></span>VBR</label>
+                        <label class="toggle"><input id="aacForce" type="checkbox" onchange="applyAacParams()" /><span class="toggle-track"></span>Force</label>
+                        <button class="btn btn-sm btn-soft" onclick="applyAacParams()" data-i18n="btn_apply">生效</button>
+                      </div>
+                    </div>
+                    <div id="optSbc" class="p-item" style="display:none;margin-bottom:10px">
+                      <div class="p-lbl"><span>SBC Bitpool</span><b id="sbcBpLbl" class="num">53</b></div>
+                      <input id="sbcSlider" type="range" min="16" max="76" step="1" value="53"
+                        oninput="document.getElementById('sbcBpLbl').textContent=this.value"
+                        onchange="applySbcParams()" />
+                      <div class="row" style="margin-top:8px">
+                        <label class="toggle"><input id="sbcDual" type="checkbox" onchange="applySbcParams()" /><span class="toggle-track"></span>Dual-Ch XQ</label>
+                        <button class="btn btn-sm btn-soft" onclick="applySbcParams()" data-i18n="btn_apply">生效</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- LE Audio Codec Controls (shown cleanly when LE Audio is active) -->
+                  <div id="leCodecZone" style="display:none">
+                    <div class="row">
+                      <select id="mainBleCodecSel"><option value="0">LC3</option><option value="1">LC3plus Hi-Res</option></select>
+                      <select id="mainBleRateSel"><option value="48000">48 kHz</option><option value="96000">96 kHz (LC3plus)</option></select>
+                      <select id="mainBleDurSel"><option value="0">10.0 ms</option><option value="1">7.5 ms</option><option value="2">5.0 ms</option></select>
+                      <input id="mainBleKbps" type="number" value="192" min="64" max="512" step="16" style="width:80px" />
+                      <span style="font-size:12px;color:var(--text-sec)">kbps</span>
+                      <button class="btn btn-accent" onclick="applyMainBleCodec()" data-i18n="btn_apply_codec">应用编码</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- RX Mode -->
+            <div id="rxBtPane" style="display:none">
+              <div class="sec-block">
+                <div class="sec-title">
+                  <span id="rxHeroTitle" style="font-size:17px;font-weight:600">RX 接收端</span>
+                  <div class="row">
+                    <button class="btn btn-sm btn-soft" onclick="rpc('rx_ctrl',{action:4,val:0}).then(()=>toast(t('toast_reconn')))" data-i18n="rx_reconn">回连上次设备</button>
+                    <button class="btn btn-sm" onclick="rpc('rx_ctrl',{action:3,val:0})" data-i18n="btn_disconnect">断开连接</button>
+                  </div>
+                </div>
+                <div class="kv-grid num">
+                  <div><div class="kv-cell-lbl" data-i18n="lbl_status">经典蓝牙</div><div class="kv-cell-val" id="rxClassicVal">--</div></div>
+                  <div><div class="kv-cell-lbl" data-i18n="lbl_active_codec">编码 / 采样率</div><div class="kv-cell-val" id="rxCodecVal">--</div></div>
+                  <div><div class="kv-cell-lbl">LE Audio</div><div class="kv-cell-val" id="rxBleVal">--</div></div>
+                  <div><div class="kv-cell-lbl">USB Capture</div><div class="kv-cell-val" id="rxUsbVal">--</div></div>
+                </div>
+              </div>
+              <div class="sec-block">
+                <div class="setting-row">
+                  <div><div class="setting-lbl" data-i18n="rx_volmode">跟随手机数字音量 (AVRCP / VCS)</div><div class="setting-desc" data-i18n="rx_volmode_desc">关闭时 0 dB 无损直通</div></div>
+                  <label class="toggle"><input id="rxVolChk" type="checkbox" onchange="rpc('rx_ctrl',{action:0,val:this.checked?1:0})" /><span class="toggle-track"></span></label>
+                </div>
+                <div class="setting-row">
+                  <div><div class="setting-lbl" data-i18n="rx_disc">经典蓝牙可被发现</div></div>
+                  <label class="toggle"><input id="rxDiscChk" type="checkbox" onchange="rpc('rx_ctrl',{action:1,val:this.checked?1:0})" /><span class="toggle-track"></span></label>
+                </div>
+                <div class="setting-row">
+                  <div><div class="setting-lbl" data-i18n="rx_auto">上电自动回连上次设备</div></div>
+                  <label class="toggle"><input id="rxAutoChk" type="checkbox" onchange="rpc('rx_ctrl',{action:2,val:this.checked?1:0})" /><span class="toggle-track"></span></label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 3: MODULAR DSP V2 RACK ==================== -->
+      <section id="view-dsp" class="view dsp-view">
+        <!-- Top Minimal DSP Toolbar + Thresholded CPU Headroom Bar -->
+        <div class="dsp-bar">
+          <div class="row" style="gap:14px">
+            <label class="toggle" style="font-weight:600">
+              <input id="dspMasterChk" type="checkbox" onchange="onDspMasterToggle(this.checked)" />
+              <span class="toggle-track"></span><span data-i18n="dsp_master">DSP 启用</span>
+            </label>
+            <div class="row" style="gap:6px">
+              <span style="font-size:12px;color:var(--text-sec)" data-i18n="dsp_preamp">前级</span>
+              <input id="dspPreampSlider" type="range" min="-18" max="12" step="0.5" value="0" style="width:96px"
+                oninput="onDspPreamp(+this.value)" />
+              <b id="dspPreampLbl" class="num" style="min-width:52px;font-size:12.5px">0.0 dB</b>
+            </div>
+          </div>
+
+          <div class="row" style="gap:8px">
+            <!-- Dual-Core Simultaneous Load Bars + Hover Architecture Tooltip -->
+            <div class="cpu-pill num" id="cpuPill">
+              <div class="core-bars">
+                <div class="core-mini">
+                  <span class="core-mini-lbl">C0</span>
+                  <div class="cpu-bar-track"><div id="c0BarFill" class="cpu-bar-fill"></div></div>
+                  <span class="cpu-txt" id="c0Txt">--%</span>
+                </div>
+                <div class="core-mini">
+                  <span class="core-mini-lbl">C1</span>
+                  <div class="cpu-bar-track"><div id="c1BarFill" class="cpu-bar-fill"></div></div>
+                  <span class="cpu-txt" id="c1Txt">--%</span>
+                </div>
+              </div>
+              <div class="cpu-tooltip">
+                <div class="cpu-tt-row"><span>Core 0 / Core 1</span><b id="ttCores">-- / --</b></div>
+                <div class="cpu-tt-row"><span>CPU / Die Temp</span><b id="ttClockTemp">--</b></div>
+                <div class="cpu-tt-row"><span>Codec Time</span><b id="ttCodecUs">--</b></div>
+                <div class="cpu-tt-row"><span>DSP Time</span><b id="ttDspUs">--</b></div>
+                <div class="cpu-tt-row"><span>In / Out Peak</span><b id="ttPeaks">--</b></div>
+                <div class="cpu-tt-note" data-i18n="cpu_core_note">Core 0 负责蓝牙协议栈与 DSP，Core 1 负责蓝牙编码</div>
+              </div>
+            </div>
+
+            <!-- Save to Flash with unsaved red dot -->
+            <button class="btn btn-accent btn-sm" onclick="saveDspNvs()">
+              <span data-i18n="dsp_save_nvs">保存到 Flash</span>
+              <span id="unsavedDot" class="unsaved-dot"></span>
+            </button>
+
+            <!-- Preset & More (...) Dropdown -->
+            <div class="menu-wrap">
+              <button class="btn btn-sm" onclick="toggleMoreMenu(event)">•••</button>
+              <div id="dspMoreMenu" class="dropdown">
+                <button class="dd-item" onclick="closeMenus();reloadDspNvs()" data-i18n="dsp_reload">从芯片重载配置</button>
+                <button class="dd-item" onclick="closeMenus();resetDspDefaults()" data-i18n="dsp_reset">恢复出厂默认</button>
+                <button class="dd-item" onclick="closeMenus();exportDspJson()" data-i18n="dsp_export">导出预设 JSON</button>
+                <button class="dd-item" onclick="closeMenus();importDspJson()" data-i18n="dsp_import">导入预设 JSON</button>
+                <button class="dd-item" onclick="closeMenus();openAutoEqModal()" data-i18n="dsp_autoeq">粘贴 AutoEQ 文本</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- De-cluttered Modular Signal Chain -->
+        <div class="rack-strip">
+          <div id="rackFlow" class="rack-flow"></div>
+        </div>
+
+        <!-- Selected Slot Visual Editor -->
+        <div class="dsp-editor">
+          <div class="row-between" style="margin-bottom:14px">
+            <div class="row" style="gap:10px">
+              <span id="inspTitle" style="font-size:15px;font-weight:600">--</span>
+              <span id="inspDesc" style="font-size:12px;color:var(--text-sec)"></span>
+            </div>
+            <div class="row" id="inspActions"></div>
+          </div>
+          <div id="inspBody"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 4: CLI CONSOLE & ADVANCED BLE ==================== -->
+      <section id="view-console" class="view">
+        <div class="view-scroll">
+          <div class="sec-block">
+            <div class="sec-title">
+              <span data-i18n="cli_heading">WinUSB 交互式控制台</span>
+              <div class="row">
+                <button class="btn btn-sm btn-ghost" onclick="runCli('info')">info</button>
+                <button class="btn btn-sm btn-ghost" onclick="runCli('stats')">stats</button>
+                <button class="btn btn-sm btn-ghost" onclick="runCli('dsp')">dsp</button>
+                <button class="btn btn-sm btn-ghost" onclick="runCli('caps')">caps</button>
+                <button class="btn btn-sm btn-ghost" onclick="runCli('paniclog')">paniclog</button>
+              </div>
+            </div>
+            <div class="row">
+              <input id="cliInput" type="text" style="flex:1" data-i18n-ph="cli_ph"
+                onkeydown="if(event.key==='Enter') runCli(this.value)" />
+              <button class="btn btn-accent" onclick="runCli(document.getElementById('cliInput').value)" data-i18n="btn_run">执行</button>
+            </div>
+            <pre id="cliOut" class="cli-out">Ready. (WinUSB channel — zero COM port contention)</pre>
+          </div>
+
+          <!-- Tucked Advanced BLE Audio Manual Scanner -->
+          <div class="sec-block">
+            <div class="sec-title">
+              <div>
+                <span data-i18n="cli_ble_heading">高级 BLE Audio 调试 (手动 ASCS 扫描 / TWS 指定双耳)</span>
+                <span class="sec-sub" id="advBleStatus" style="margin-left:10px">IDLE</span>
+              </div>
+              <div class="row">
+                <button class="btn btn-sm btn-soft" onclick="rpc('ble_scan',{sec:8}).then(()=>toast(t('toast_ble_scan')))" data-i18n="btn_ble_scan">扫描 ASCS</button>
+                <button class="btn btn-sm" onclick="connectSelectedBlePair()" data-i18n="btn_ble_pair">连接勾选双耳</button>
+                <button class="btn btn-sm btn-danger-ghost" onclick="rpc('ble_disconnect')" data-i18n="btn_disconnect">断开</button>
+              </div>
+            </div>
+            <div class="row" style="margin-bottom:10px">
+              <select id="bleCodecSel"><option value="0">LC3</option><option value="1">LC3plus HR</option></select>
+              <select id="bleRateSel"><option value="48000">48 kHz</option><option value="96000">96 kHz</option></select>
+              <select id="bleDurSel"><option value="0">10.0 ms</option><option value="1">7.5 ms</option><option value="2">5.0 ms</option></select>
+              <input id="bleKbps" type="number" value="192" min="64" max="512" step="16" style="width:78px" />
+              <span style="font-size:12px;color:var(--text-sec)">kbps</span>
+              <button class="btn btn-sm" onclick="applyBleCodec()" data-i18n="btn_apply">生效</button>
+            </div>
+            <div id="advBleList" class="scan-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 5: SETTINGS ==================== -->
+      <section id="view-settings" class="view">
+        <div class="view-scroll">
+          <div class="sec-block">
+            <div class="sec-title" data-i18n="set_general">外观与语言</div>
+            <div class="setting-row">
+              <div><div class="setting-lbl" data-i18n="set_lang">界面语言 (Language)</div><div class="setting-desc" data-i18n="set_lang_desc">即时切换中文 / 英文，无需重启</div></div>
+              <div class="seg-flat">
+                <button id="langZhBtn" onclick="setLang('zh-CN')">简体中文</button>
+                <button id="langEnBtn" onclick="setLang('en-US')">English</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div><div class="setting-lbl" data-i18n="set_theme">主题强调色</div><div class="setting-desc" data-i18n="set_theme_desc">低饱和扁平配色方案</div></div>
+              <div class="seg-flat">
+                <button data-th="mint" onclick="setTheme('mint')" data-i18n="th_mint">落雪薄荷</button>
+                <button data-th="blue" onclick="setTheme('blue')" data-i18n="th_blue">晨雾蓝</button>
+                <button data-th="slate" onclick="setTheme('slate')" data-i18n="th_slate">极简石墨</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div><div class="setting-lbl" data-i18n="set_tray">关闭窗口行为</div><div class="setting-desc" data-i18n="set_tray_desc">开启后点关闭将销毁 WebView2 仅留 ~3.5 MB 托盘常驻</div></div>
+              <label class="toggle"><input id="trayModeChk" type="checkbox" checked onchange="rpc('set_tray_mode',{close_to_tray:this.checked})" /><span class="toggle-track"></span></label>
+            </div>
+            <div class="setting-row">
+              <div><div class="setting-lbl" data-i18n="set_autostart">开机自动启动</div><div class="setting-desc" data-i18n="set_autostart_desc">登录 Windows 时静默驻留托盘（绿色版移动目录后自动同步路径）</div></div>
+              <label class="toggle"><input id="autostartChk" type="checkbox" onchange="onAutostartToggle(this)" /><span class="toggle-track"></span></label>
+            </div>
+          </div>
+
+          <div class="sec-block">
+            <div class="sec-title">
+              <span data-i18n="set_fw">固件升级 (WinUSB IAP)</span>
+              <button class="btn btn-sm btn-ghost" onclick="rpc('enter_iap').then(()=>toast('IAP...'))" data-i18n="btn_enter_iap">仅进入 IAP</button>
+            </div>
+            <div class="row" style="margin-bottom:10px">
+              <input id="binPathInput" type="text" style="flex:1" placeholder="Select .bin firmware..." />
+              <button class="btn" onclick="pickBinFile()" data-i18n="btn_browse">浏览</button>
+            </div>
+            <div class="row" style="margin-bottom:10px">
+              <button class="btn btn-sm" onclick="fillDefaultBin('tx')" data-i18n="btn_def_tx">默认 TX 固件</button>
+              <button class="btn btn-sm" onclick="fillDefaultBin('rx')" data-i18n="btn_def_rx">默认 RX 固件</button>
+              <select id="slotSel" style="margin-left:auto"><option value="0">ota_0 (3 MB)</option><option value="1">ota_1 (3 MB)</option></select>
+              <button class="btn btn-accent" id="flashBtn" onclick="startFlash()" data-i18n="btn_flash">开始升级</button>
+            </div>
+            <div class="prog-track"><div id="flashBar" class="prog-bar"></div></div>
+            <div id="flashStatus" style="font-size:12px;color:var(--text-sec);margin-top:6px">Ready</div>
+          </div>
+
+          <div class="sec-block">
+            <div class="sec-title" data-i18n="set_about">驱动与版本信息</div>
+            <div class="kv-grid num">
+              <div><div class="kv-cell-lbl" data-i18n="lbl_app">运行固件</div><div class="kv-cell-val" id="aboutApp">--</div></div>
+              <div><div class="kv-cell-lbl" data-i18n="lbl_slot">分区槽位</div><div class="kv-cell-val" id="aboutSlot">--</div></div>
+              <div><div class="kv-cell-lbl" data-i18n="lbl_mem">Flash / PSRAM</div><div class="kv-cell-val" id="aboutMem">--</div></div>
+              <div><div class="kv-cell-lbl" data-i18n="lbl_studio">上位机版本</div><div class="kv-cell-val">Audio Studio v2.2 · WinUSB</div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- Add Module Popup Menu -->
+<div id="addModMenu" class="ctx-menu" style="min-width:210px"></div>
+
+<!-- Paired Device Right-Click Context Menu -->
+<div id="pairedCtx" class="ctx-menu"></div>
+
+<!-- Slot Right-Click Context Menu -->
+<div id="slotCtx" class="ctx-menu"></div>
+
+<!-- Classic BT Pair New Device Modal -->
+<div id="pairModal" class="modal-bg" onclick="if(event.target===this)closePairModal()">
+  <div class="modal">
+    <div class="modal-hdr">
+      <span class="modal-title" data-i18n="modal_pair_title">扫描并配对新蓝牙设备</span>
+      <button class="btn btn-sm btn-ghost" onclick="closePairModal()">✕</button>
+    </div>
+    <div class="row-between">
+      <span style="font-size:12px;color:var(--text-sec)" data-i18n="modal_pair_hint">请先将耳机置于配对状态，点击开始扫描（8 秒）</span>
+      <div class="row">
+        <button class="btn btn-sm btn-accent" onclick="rpc('bt_scan',{sec:8}).then(()=>toast(t('toast_bt_scan')))" data-i18n="btn_scan_8s">扫描 8 秒</button>
+        <button class="btn btn-sm" onclick="rpc('bt_scan',{sec:0})" data-i18n="btn_stop">停止</button>
+      </div>
+    </div>
+    <div id="pairScanList" class="scan-list"></div>
+  </div>
+</div>
+
+<!-- AutoEQ Paste Modal -->
+<div id="autoeqModal" class="modal-bg" onclick="if(event.target===this)closeAutoEqModal()">
+  <div class="modal">
+    <div class="modal-hdr">
+      <span class="modal-title" data-i18n="modal_autoeq_title">粘贴 AutoEQ 参数文本</span>
+      <button class="btn btn-sm btn-ghost" onclick="closeAutoEqModal()">✕</button>
+    </div>
+    <textarea id="autoeqText" placeholder="Preamp: -5.4 dB&#10;Filter 1: ON LSC Fc 105 Hz Gain 4.5 dB Q 0.70"></textarea>
+    <div class="row" style="justify-content:flex-end;margin-top:12px">
+      <button class="btn" onclick="closeAutoEqModal()" data-i18n="btn_cancel">取消</button>
+      <button class="btn btn-accent" onclick="applyAutoEqText()" data-i18n="btn_apply">应用</button>
+    </div>
+  </div>
+</div>
+
+<!-- Peer Caps Modal (Visual Brand Badges + Descriptions) -->
+<div id="capsModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="modal" style="width:560px">
+    <div class="modal-hdr">
+      <span class="modal-title" data-i18n="btn_caps">耳机支持的音频编解码器</span>
+      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('capsModal').classList.remove('open')">✕</button>
+    </div>
+    <div id="capsVisualList" class="caps-list"></div>
+    <details style="margin-top:10px;font-size:12px;color:var(--text-sec)">
+      <summary style="cursor:pointer" data-i18n="caps_raw">查看原始 SEP 报文</summary>
+      <pre id="capsModalBody" class="cli-out" style="height:120px;margin-top:6px">Loading...</pre>
+    </details>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+/* ==================== i18n Language Packs (zh-CN / en-US) ==================== */
+const I18N = {
+  'zh-CN': {
+    nav_device: '设备选择', nav_bt: '蓝牙与编码', nav_dsp: 'DSP 机架', nav_console: 'CLI 控制台', nav_settings: '系统设置',
+    dev_heading: '已接入硬件设备', btn_refresh: '刷新设备',
+    bt_paired_list: '已配对设备', bt_pair_new: '配对新设备', btn_disconnect: '断开连接', btn_unpair: '取消配对',
+    btn_connect_active: '主动连接', bt_no_device: '未连接设备', bt_not_connected: '未连接', lbl_pref_codec: '偏好编码',
+    lbl_status: '连接状态', lbl_mac: 'MAC 地址', lbl_active_codec: '当前编码与码率', lbl_avrcp_vol: 'AVRCP 绝对音量',
+    bt_le_toggle_title: '低功耗蓝牙音频 (LE Audio)', bt_le_toggle_desc: '切换到 BLE Audio，获得超低延迟',
+    bt_switching: '切换中...', bt_codec_heading: '编码格式与码率', btn_caps: '查看耳机能力', btn_apply_codec: '应用编码',
+    caps_raw: '查看原始 SEP 报文', cpu_core_note: 'Core 0 负责蓝牙协议栈与 DSP，Core 1 负责蓝牙编码',
+    ldac_q_lbl: 'LDAC 实时码率档位', lhdc_q_lbl: 'LHDC V5 实时码率', aac_kbps_lbl: 'AAC 目标码率', btn_apply: '生效',
+    bt_vol_heading: '绝对音量与媒体控制', rx_reconn: '回连上次设备', rx_volmode: '跟随手机数字音量 (AVRCP / VCS)',
+    rx_volmode_desc: '关闭时 0 dB 无损直通', rx_disc: '经典蓝牙可被发现', rx_auto: '上电自动回连上次设备',
+    dsp_master: 'DSP 启用', dsp_preamp: '前级', dsp_save_nvs: '保存到 Flash', dsp_reload: '从芯片重载配置',
+    dsp_reset: '恢复出厂默认', dsp_export: '导出预设 JSON', dsp_import: '导入预设 JSON', dsp_autoeq: '粘贴 AutoEQ 文本',
+    dsp_in: '输入', dsp_out: '输出', dsp_add: '添加模块', dsp_dup: '复制', dsp_del: '删除',
+    cli_heading: 'WinUSB 交互式控制台', cli_ph: '输入固件 CLI 命令并回车（不占用 COM 口）...', btn_run: '执行',
+    cli_ble_heading: '高级 BLE Audio 调试 (手动 ASCS 扫描 / TWS 指定双耳)', btn_ble_scan: '扫描 ASCS', btn_ble_pair: '连接勾选双耳',
+    set_general: '外观与语言', set_lang: '界面语言', set_lang_desc: '中英双语即时无刷新切换',
+    set_theme: '主题强调色', set_theme_desc: '低饱和度扁平配色方案', th_mint: '落雪薄荷', th_blue: '晨雾蓝', th_slate: '极简石墨',
+    set_tray: '关闭窗口驻留托盘', set_tray_desc: '关闭时销毁 WebView2 仅占 ~3.5 MB 后台内存',
+    set_autostart: '开机自动启动', set_autostart_desc: '登录 Windows 时静默驻留托盘（绿色版移动目录后自动同步路径）',
+    set_fw: '固件升级 (WinUSB IAP)', btn_enter_iap: '仅进入 IAP', btn_browse: '浏览', btn_def_tx: '默认 TX 固件',
+    btn_def_rx: '默认 RX 固件', btn_flash: '开始升级', set_about: '驱动与版本信息',
+    lbl_app: '运行固件', lbl_slot: '分区槽位', lbl_mem: 'Flash / PSRAM', lbl_studio: '上位机版本',
+    modal_pair_title: '扫描并配对新蓝牙设备', modal_pair_hint: '请先将耳机置于配对状态，点击开始扫描（8 秒）',
+    btn_scan_8s: '扫描 8 秒', btn_stop: '停止', modal_autoeq_title: '粘贴 AutoEQ 参数文本', btn_cancel: '取消',
+    ctx_connect: '连接设备', ctx_forget: '遗忘设备', btn_connect: '连接',
+    toast_disc: '已断开连接', toast_applied: '参数已实时生效', toast_reconn: '正在回连上次设备',
+    toast_bt_scan: '已启动 8 秒经典蓝牙扫描', toast_ble_scan: '已启动 BLE ASCS 扫描', toast_saved: '已保存到芯片 Flash',
+    mod_1: '10段 PEQ', mod_2: '增益与声场', mod_3: 'BS2B 交叉馈送', mod_4: '虚拟低音', mod_5: '谐波激励',
+    mod_6: '动态等响度', mod_7: 'RMS 压缩器', mod_8: '峰值限幅器', mod_9: '多段 DRC',
+    drc_mode: '分频模式', drc_full: '全频段 (Full)', drc_2b: '2 分频 (低/高)', drc_3b: '3 分频 (低/中/高)',
+    drc_order: '分频滤波器', drc_bw: 'Butterworth 12dB/oct', drc_lr: 'Linkwitz-Riley 24dB/oct',
+    drc_low: '低频段', drc_mid: '中频段', drc_high: '高频段',
+  },
+  'en-US': {
+    nav_device: 'Devices', nav_bt: 'Bluetooth & Codec', nav_dsp: 'DSP Rack', nav_console: 'CLI Console', nav_settings: 'Settings',
+    dev_heading: 'Connected Hardware', btn_refresh: 'Refresh',
+    bt_paired_list: 'Paired Devices', bt_pair_new: 'Pair New Device', btn_disconnect: 'Disconnect', btn_unpair: 'Forget',
+    btn_connect_active: 'Connect', bt_no_device: 'No Device Connected', bt_not_connected: 'Not Connected', lbl_pref_codec: 'Preferred Codec',
+    lbl_status: 'Status', lbl_mac: 'MAC Address', lbl_active_codec: 'Codec & Bitrate', lbl_avrcp_vol: 'AVRCP Volume',
+    bt_le_toggle_title: 'LE Audio', bt_le_toggle_desc: 'Switch to BLE Audio for ultra-low latency',
+    bt_switching: 'Switching...', bt_codec_heading: 'Codec & Bitrate', btn_caps: 'Capabilities', btn_apply_codec: 'Apply Codec',
+    caps_raw: 'View Raw SEP Dump', cpu_core_note: 'Core 0 handles BT stack & DSP; Core 1 handles BT encoding',
+    ldac_q_lbl: 'LDAC Live Quality', lhdc_q_lbl: 'LHDC V5 Live Bitrate', aac_kbps_lbl: 'AAC Target Bitrate', btn_apply: 'Apply',
+    bt_vol_heading: 'Absolute Volume & Media', rx_reconn: 'Reconnect Last', rx_volmode: 'Follow Peer Digital Volume',
+    rx_volmode_desc: 'Off = 0 dB bit-perfect bypass', rx_disc: 'Classic BT Discoverable', rx_auto: 'Auto-Reconnect on Boot',
+    dsp_master: 'DSP Active', dsp_preamp: 'Preamp', dsp_save_nvs: 'Save to Flash', dsp_reload: 'Reload from Chip',
+    dsp_reset: 'Reset Defaults', dsp_export: 'Export JSON', dsp_import: 'Import JSON', dsp_autoeq: 'Paste AutoEQ',
+    dsp_in: 'IN', dsp_out: 'OUT', dsp_add: 'Add Module', dsp_dup: 'Duplicate', dsp_del: 'Delete',
+    cli_heading: 'WinUSB Interactive Console', cli_ph: 'Type firmware CLI command & press Enter (no COM lock)...', btn_run: 'Run',
+    cli_ble_heading: 'Advanced BLE Audio (Manual ASCS Scan / TWS Pair)', btn_ble_scan: 'Scan ASCS', btn_ble_pair: 'Connect Checked Pair',
+    set_general: 'Appearance & Language', set_lang: 'Language', set_lang_desc: 'Instant live switch without reload',
+    set_theme: 'Accent Theme', set_theme_desc: 'Low-saturation flat palette', th_mint: 'LX Mint', th_blue: 'Mist Blue', th_slate: 'Slate',
+    set_tray: 'Minimize to Tray on Close', set_tray_desc: 'Destroys WebView2 in tray (~3.5 MB RAM)',
+    set_autostart: 'Launch at Windows Startup', set_autostart_desc: 'Start silently in system tray (~3.5 MB RAM; portable path auto-synced)',
+    set_fw: 'Firmware Update (WinUSB IAP)', btn_enter_iap: 'Enter IAP', btn_browse: 'Browse', btn_def_tx: 'Default TX',
+    btn_def_rx: 'Default RX', btn_flash: 'Flash Firmware', set_about: 'Driver & Version',
+    lbl_app: 'Firmware', lbl_slot: 'Active Slot', lbl_mem: 'Flash / PSRAM', lbl_studio: 'Host Studio',
+    modal_pair_title: 'Scan & Pair New Device', modal_pair_hint: 'Put headphones in pairing mode, then start 8s scan',
+    btn_scan_8s: 'Scan 8s', btn_stop: 'Stop', modal_autoeq_title: 'Paste AutoEQ Text', btn_cancel: 'Cancel',
+    ctx_connect: 'Connect', ctx_forget: 'Forget Device', btn_connect: 'Connect',
+    toast_disc: 'Disconnected', toast_applied: 'Applied live', toast_reconn: 'Reconnecting last peer...',
+    toast_bt_scan: 'Classic BT scan started (8s)', toast_ble_scan: 'BLE ASCS scan started', toast_saved: 'Saved to chip Flash',
+    mod_1: '10-Band PEQ', mod_2: 'Gain / M-S', mod_3: 'BS2B Crossfeed', mod_4: 'Virtual Bass', mod_5: 'Exciter',
+    mod_6: 'Auto Loudness', mod_7: 'RMS Comp', mod_8: 'Limiter', mod_9: 'Multiband DRC',
+    drc_mode: 'Band Mode', drc_full: 'Full Band', drc_2b: '2-Band (Lo/Hi)', drc_3b: '3-Band (Lo/Mid/Hi)',
+    drc_order: 'Crossover', drc_bw: 'Butterworth 12dB/oct', drc_lr: 'Linkwitz-Riley 24dB/oct',
+    drc_low: 'Low', drc_mid: 'Mid', drc_high: 'High',
+  }
+};
+
+let LANG = 'zh-CN';
+let THEME = 'mint';
+function t(k) { return (I18N[LANG] && I18N[LANG][k]) || I18N['zh-CN'][k] || k; }
+
+function applyI18n() {
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = t(el.dataset.i18nTitle); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  document.getElementById('langZhBtn').classList.toggle('active', LANG === 'zh-CN');
+  document.getElementById('langEnBtn').classList.toggle('active', LANG === 'en-US');
+  const vTitles = { device:'nav_device', bt:'nav_bt', dsp:'nav_dsp', console:'nav_console', settings:'nav_settings' };
+  document.getElementById('tbTitle').textContent = t(vTitles[STATE.view] || 'nav_bt');
+  if (STATE.dsp) { renderRack(); renderInspector(); }
+}
+function setLang(l, persist = true) {
+  LANG = (l === 'en-US') ? 'en-US' : 'zh-CN';
+  applyI18n();
+  if (persist) rpc('save_app_settings', { lang: LANG });
+}
+function setTheme(th, persist = true) {
+  THEME = (th === 'blue' || th === 'slate') ? th : 'mint';
+  document.body.setAttribute('data-theme', THEME);
+  document.querySelectorAll('[data-th]').forEach(b => b.classList.toggle('active', b.dataset.th === THEME));
+  if (STATE.view === 'dsp') drawActiveVisualizer();
+  if (persist) rpc('save_app_settings', { theme: THEME });
+}
+
+/* ==================== Bridge & Frameless Window Drag/Resize ==================== */
+let _rpcId = 1;
+const _pending = new Map();
+window.chrome?.webview?.addEventListener('message', (ev) => {
+  const m = (typeof ev.data === 'string') ? JSON.parse(ev.data) : ev.data;
+  if (m?.event === 'flash_progress') return onFlashProgress(m);
+  if (m?.event === 'win_state') {
+    const b = document.getElementById('btnMax');
+    if (b) {
+      b.innerHTML = m.maximized
+        ? '<svg viewBox="0 0 12 12"><rect x="2" y="3.5" width="6.5" height="6.5" rx="0.8"></rect><path d="M4 3.5V2h6v6h-1.5"></path></svg>'
+        : '<svg viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" rx="1"></rect></svg>';
+    }
+    return;
+  }
+  if (m?.id && _pending.has(m.id)) { const fn = _pending.get(m.id); _pending.delete(m.id); fn(m); }
+});
+function rpc(cmd, payload = {}) {
+  return new Promise(res => {
+    const id = _rpcId++; _pending.set(id, res);
+    window.chrome.webview.postMessage(Object.assign({ id, cmd }, payload));
+  });
+}
+
+let _toastTimer = null;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(_toastTimer); _toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+/* Titlebar native drag + double-click maximize */
+const tbDrag = document.getElementById('tbDrag');
+tbDrag.addEventListener('mousedown', (e) => { if (e.button === 0 && e.detail === 1) rpc('win_drag'); });
+tbDrag.addEventListener('dblclick', () => rpc('win_max'));
+
+/* Invisible 5px frameless border resize */
+function hitResizeEdge(e) {
+  const m = 5, w = window.innerWidth, h = window.innerHeight;
+  const l = e.clientX <= m, r = e.clientX >= w - m, tp = e.clientY <= m, bt = e.clientY >= h - m;
+  if (tp && l) return { edge: 4, cur: 'nwse-resize' };
+  if (tp && r) return { edge: 5, cur: 'nesw-resize' };
+  if (bt && l) return { edge: 7, cur: 'nesw-resize' };
+  if (bt && r) return { edge: 8, cur: 'nwse-resize' };
+  if (l) return { edge: 1, cur: 'ew-resize' };
+  if (r) return { edge: 2, cur: 'ew-resize' };
+  if (tp) return { edge: 3, cur: 'ns-resize' };
+  if (bt) return { edge: 6, cur: 'ns-resize' };
+  return null;
+}
+document.addEventListener('mousemove', (e) => {
+  const hit = hitResizeEdge(e);
+  document.body.style.cursor = hit ? hit.cur : '';
+});
+document.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  const hit = hitResizeEdge(e);
+  if (hit) { e.preventDefault(); rpc('win_resize', { edge: hit.edge }); }
+});
+
+/* ==================== State & Navigation ==================== */
+const STATE = {
+  view: 'bt', devices: [], curPath: '', curPid: 0, curName: '', pcName: 'Windows PC', mode: 'tx', txBin: '', rxBin: '',
+  dsp: null, dspLoadedForPath: '', unsaved: false, selSlotIdx: 0, selBandIdx: 0,
+  syncTimer: null, telem: null, bt: null, ble: null, rx: null, mem: [], bleScan: [],
+  selPeerBda: '', leSwitching: false, lastRackSig: '', aacEditUntil: 0,
+};
+
+const MOD_COLORS = {
+  1:'#2D9D78', 2:'#0EA5E9', 3:'#7C3AED', 4:'#EA580C', 5:'#DB2777',
+  6:'#0284C7', 7:'#D97706', 8:'#DC2626', 9:'#059669'
+};
+/* Must match bt_codec_kind_t in bt_a2dp_mgr.h verbatim:
+ * 0=AUTO, 1=LDAC, 2=AAC, 3=SBC, 4=LHDCV5, 5=APTX_HD, 6=APTX, 7=APTX_LL */
+const CLASSIC_CODECS = ['Auto','LDAC','AAC','SBC','LHDC V5','aptX HD','aptX','aptX LL'];
+const RX_CODECS = ['None','SBC','AAC','LDAC','LHDC V5','aptX','aptX HD','aptX LL'];
+const BQ_TYPES = ['Peak','LowShelf','HighShelf','LPF','HPF','BPF','Notch','AllPass'];
+
+function switchView(v) {
+  STATE.view = v;
+  document.querySelectorAll('.rail-btn').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  document.querySelectorAll('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
+  const vTitles = { device:'nav_device', bt:'nav_bt', dsp:'nav_dsp', console:'nav_console', settings:'nav_settings' };
+  document.getElementById('tbTitle').textContent = t(vTitles[v] || 'nav_bt');
+  if (v === 'device') refreshDevices();
+  if (v === 'dsp') {
+    if (!STATE.dsp) loadDspFromChip();
+    setTimeout(drawActiveVisualizer, 20);
+  }
+}
+
+/* ==================== View 1: Devices + Physics Spring Drag ==================== */
+async function refreshDevices() {
+  const res = await rpc('list_devices');
+  if (!res.ok || !res.data) return;
+  STATE.devices = res.data.devices || [];
+  STATE.curPath = res.data.current_path || '';
+  STATE.curPid  = res.data.current_pid || 0;
+  STATE.curName = res.data.current_name || STATE.curName;
+  if (res.data.pc_name) STATE.pcName = res.data.pc_name;
+  STATE.txBin   = res.data.tx_bin || '';
+  STATE.rxBin   = res.data.rx_bin || '';
+  renderDeviceTiles();
+  if (STATE.curPath && STATE.dspLoadedForPath !== STATE.curPath) loadDspFromChip();
+}
+
+function renderDeviceTiles() {
+  const g = document.getElementById('devGrid');
+  if (!STATE.devices.length) {
+    g.innerHTML = `<div style="color:var(--text-muted);font-size:13px">No ESP32-S31 USB device detected.</div>`;
+    return;
+  }
+  g.innerHTML = STATE.devices.map((d, idx) => {
+    const active = d.path === STATE.curPath;
+    const title = d.display_name || d.product_name || 'ESP32-S31 Audio Device';
+    const vidHex = '0x' + d.vid.toString(16).toUpperCase().padStart(4, '0');
+    const pidHex = '0x' + d.pid.toString(16).toUpperCase().padStart(4, '0');
+    return `<div class="dev-tile ${active ? 'active' : ''}" data-idx="${idx}" data-path="${escHtml(d.path)}">
+      <div class="row-between">
+        <div class="dev-tile-icon">
+          <svg viewBox="0 0 24 24"><rect x="6" y="8" width="12" height="12" rx="2.5"></rect><path d="M9 8V4h6v4"></path><path d="M9.5 14a2.5 2.5 0 0 1 5 0"></path><circle cx="12" cy="16.5" r="1" fill="currentColor" stroke="none"></circle></svg>
+        </div>
+        <span class="tag-subtle ${active ? 'tag-accent' : ''} num">${d.mode.toUpperCase()} · PID ${pidHex}</span>
+      </div>
+      <div>
+        <div class="dev-tile-name ellip" title="${escHtml(title)}">${escHtml(title)}</div>
+        <div class="dev-tile-sub num">VID ${vidHex} · PID ${pidHex} · WinUSB</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  /* Attach damped spring drag micro-interaction */
+  g.querySelectorAll('.dev-tile').forEach(tile => {
+    let sx = 0, sy = 0, dx = 0, dy = 0, moved = false, dragging = false;
+    tile.addEventListener('pointerdown', (e) => {
+      dragging = true; moved = false; sx = e.clientX; sy = e.clientY; dx = 0; dy = 0;
+      tile.setPointerCapture(e.pointerId);
+      tile.style.transition = 'border-color 0.18s, box-shadow 0.18s';
+      tile.classList.add('grabbing');
+    });
+    tile.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const rx = e.clientX - sx, ry = e.clientY - sy;
+      if (Math.hypot(rx, ry) > 5) moved = true;
+      /* Soft non-linear rubber damping */
+      dx = Math.sign(rx) * Math.min(28, Math.pow(Math.abs(rx), 0.78));
+      dy = Math.sign(ry) * Math.min(22, Math.pow(Math.abs(ry), 0.78));
+      const rot = dx * 0.12;
+      tile.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg) scale(1.015)`;
+    });
+    const release = () => {
+      if (!dragging) return;
+      dragging = false;
+      tile.classList.remove('grabbing');
+      /* Spring-damped smooth elastic snap back */
+      tile.style.transition = 'transform 0.52s cubic-bezier(0.22, 1.35, 0.36, 1), border-color 0.18s, box-shadow 0.18s';
+      tile.style.transform = 'translate3d(0,0,0) rotate(0deg) scale(1)';
+      if (!moved) selectDevice(tile.dataset.path);
+    };
+    tile.addEventListener('pointerup', release);
+    tile.addEventListener('pointercancel', release);
+  });
+}
+
+async function selectDevice(path) {
+  const res = await rpc('select_device', { path });
+  if (res.ok) {
+    STATE.curPath = path; STATE.curPid = res.data.pid; STATE.mode = res.data.mode;
+    STATE.dsp = null; STATE.dspLoadedForPath = '';
+    renderDeviceTiles(); pollOnce(true); loadDspFromChip();
+    toast(STATE.mode.toUpperCase() + ' selected');
+  }
+}
+
+/* ==================== Polling & Telemetry ==================== */
+let _pollTick = 0;
+async function pollOnce(forceLists = false) {
+  const withLists = forceLists || (_pollTick % 3 === 0);
+  _pollTick++;
+  const res = await rpc('poll_state', { with_lists: withLists });
+  if (!res.ok || !res.data) {
+    document.getElementById('tbDot').className = 'status-dot';
+    document.getElementById('tbDevName').textContent = 'Disconnected';
+    if (_pollTick % 4 === 0) refreshDevices();
+    return;
+  }
+  const d = res.data;
+  STATE.curPid = d.pid; STATE.mode = d.mode;
+  if (d.dev_name) STATE.curName = d.dev_name;
+  document.getElementById('tbDot').className = 'status-dot ' + (d.mode === 'iap' ? 'warn' : 'on');
+  document.getElementById('tbDevName').textContent = STATE.curName || 'ESP32-S31 Audio Device';
+
+  document.getElementById('btSecSidebar').style.display = (d.mode === 'rx') ? 'none' : 'flex';
+  document.getElementById('txBtPane').style.display = (d.mode === 'rx') ? 'none' : 'block';
+  document.getElementById('rxBtPane').style.display = (d.mode === 'rx') ? 'block' : 'none';
+
+  if (d.info) {
+    document.getElementById('aboutApp').textContent = `${d.info.app_name} (${d.info.app_ver})`;
+    document.getElementById('aboutSlot').textContent = d.info.slot === 255 ? 'Factory IAP' : `ota_${d.info.slot}`;
+    document.getElementById('aboutMem').textContent = `${d.info.flash_mb} MB / ${d.info.psram_mb} MB`;
+  }
+  if (d.telem) { STATE.telem = d.telem; updateCpuBar(d.telem); }
+  if (d.bt) { STATE.bt = d.bt; }
+  if (d.ble) { STATE.ble = d.ble; }
+  if (d.bt || d.ble) updateTxBtPane();
+  if (d.mem) { STATE.mem = d.mem; renderPairedSidebar(d.mem); }
+  if (d.bt_scan) renderPairModalList(d.bt_scan);
+  if (d.ble_scan) { STATE.bleScan = d.ble_scan; renderAdvBleList(d.ble_scan); }
+  if (d.rx) { STATE.rx = d.rx; updateRxPane(d.rx); }
+  if (STATE.dsp) maybeRefreshRackIo();
+
+  if (!STATE.dsp && (d.mode === 'tx' || d.mode === 'rx')) loadDspFromChip();
+}
+
+function updateCpuBar(tm) {
+  const c0 = Math.min(100, Math.max(0, tm.core0));
+  const c1 = Math.min(100, Math.max(0, tm.core1));
+  const f0 = document.getElementById('c0BarFill');
+  const f1 = document.getElementById('c1BarFill');
+  f0.style.width = c0.toFixed(0) + '%';
+  f0.className = 'cpu-bar-fill' + (c0 >= 95 ? ' crit' : (c0 >= 85 ? ' warn' : ''));
+  f1.style.width = c1.toFixed(0) + '%';
+  f1.className = 'cpu-bar-fill' + (c1 >= 95 ? ' crit' : (c1 >= 85 ? ' warn' : ''));
+  document.getElementById('c0Txt').textContent = c0.toFixed(0) + '%';
+  document.getElementById('c1Txt').textContent = c1.toFixed(0) + '%';
+
+  document.getElementById('ttCores').textContent = `${tm.core0.toFixed(1)}% / ${tm.core1.toFixed(1)}%`;
+  document.getElementById('ttClockTemp').textContent = `${tm.cpu_mhz} MHz / ${tm.temp_c > -50 ? tm.temp_c.toFixed(1)+'°C' : '--'}`;
+  document.getElementById('ttCodecUs').textContent = `${tm.enc_avg_us} / ${tm.enc_max_us} us`;
+  document.getElementById('ttDspUs').textContent = tm.dsp_active ? `${tm.dsp_avg_us} us @ ${(tm.dsp_rate_hz/1000).toFixed(1)}k` : '0 us (Bypass)';
+  const pin = Math.max(tm.peak_in_l, tm.peak_in_r), pout = Math.max(tm.peak_out_l, tm.peak_out_r);
+  document.getElementById('ttPeaks').textContent = `${pin > -95 ? pin.toFixed(1) : '-∞'} / ${pout > -95 ? pout.toFixed(1) : '-∞'} dB`;
+
+  /* Live GR vertical meter & operating dot update if DRC/Comp/Limiter selected */
+  const grBar = document.getElementById('liveGrFill');
+  const grTxt = document.getElementById('liveGrTxt');
+  if (grBar && grTxt && STATE.dsp) {
+    const sl = STATE.dsp.slots[STATE.selSlotIdx];
+    if (sl && (sl.type === 9 || sl.type === 7 || sl.type === 8)) {
+      const gr = (sl.type === 8) ? tm.lim_gr : tm.comp_gr;
+      grBar.style.height = Math.min(100, Math.abs(gr) * 4).toFixed(1) + '%';
+      grTxt.textContent = gr.toFixed(1);
+      drawDynamicCurveOverlay();
+    }
+  }
+}
+
+/* ==================== View 2: Bluetooth & Codec ==================== */
+function devIconSvg(cat) {
+  if (/扬声|Speaker/i.test(cat)) {
+    return `<svg class="paired-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="6" y="3" width="12" height="18" rx="2"></rect><circle cx="12" cy="14" r="3"></circle><circle cx="12" cy="7" r="1"></circle></svg>`;
+  }
+  return `<svg class="paired-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 14v-2a8 8 0 0 1 16 0v2"></path><rect x="3" y="13" width="4" height="7" rx="1.5"></rect><rect x="17" y="13" width="4" height="7" rx="1.5"></rect></svg>`;
+}
+
+function renderPairedSidebar(list) {
+  const el = document.getElementById('pairedList');
+  if (!list.length) {
+    el.innerHTML = `<div style="padding:18px 10px;color:var(--text-muted);font-size:12px;text-align:center">No paired devices<br/>Click + to scan</div>`;
+    return;
+  }
+  const activeBda = STATE.bt?.link_state >= 2 ? STATE.bt.peer_bda : (STATE.ble?.connected ? STATE.ble.peer_bda : '');
+  el.innerHTML = list.map(m => {
+    const isConn = activeBda && m.bda === activeBda;
+    const isSel  = STATE.selPeerBda ? (m.bda === STATE.selPeerBda) : isConn;
+    return `<div class="paired-item ${isSel ? 'active' : ''}"
+        onclick="selectPairedDevice('${m.bda}')"
+        oncontextmenu="openPairedCtx(event,'${m.bda}','${escJs(m.name||m.bda)}')">
+      ${devIconSvg(m.cat)}
+      <div class="paired-info">
+        <div class="paired-name ellip" title="${escHtml(m.name||m.bda)}">${escHtml(m.name || m.bda)}</div>
+        <div class="paired-sub ellip">${isConn ? '● ' + (LANG==='zh-CN'?'已连接':'Connected') : escHtml(m.cat)}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function selectPairedDevice(bda) {
+  STATE.selPeerBda = bda;
+  renderPairedSidebar(STATE.mem);
+  updateTxBtPane();
+}
+function connectSelectedPeer() {
+  if (!STATE.selPeerBda) return;
+  const m = STATE.mem.find(x => x.bda === STATE.selPeerBda);
+  rpc('bt_connect', { bda: STATE.selPeerBda }).then(() => toast((LANG==='zh-CN'?'正在连接 ':'Connecting ') + (m?.name || STATE.selPeerBda)));
+}
+function forgetSelectedPeer() {
+  if (!STATE.selPeerBda) return;
+  const bda = STATE.selPeerBda;
+  STATE.selPeerBda = '';
+  rpc('bt_forget', { bda }).then(() => { toast('Removed ' + bda); pollOnce(true); });
+}
+
+function peerSupportsLeAudio(bda, name, leActive) {
+  if (leActive) return true;
+  const lowName = (name || '').toLowerCase();
+  if (STATE.bleScan.some(s => s.has_ascs && (s.bda === bda || (lowName && (s.name || '').toLowerCase() === lowName)))) return true;
+  if (/redmi buds|xiaomi buds|esp32s31.*rx|omni audio|le audio/i.test(lowName)) return true;
+  return false;
+}
+
+function updateTxBtPane() {
+  const bt = STATE.bt, bl = STATE.ble, tm = STATE.telem;
+  const leActive = !!(bl && bl.connected && bl.state >= 5);
+  const classicConn = !!(bt && bt.link_state >= 2);
+  const activeBda = leActive ? bl.peer_bda : (classicConn ? bt.peer_bda : '');
+  const anyConn = leActive || classicConn;
+
+  const emptyEl = document.getElementById('btEmptyPane');
+  const idleEl  = document.getElementById('btSelectedIdlePane');
+  const connEl  = document.getElementById('btConnectedPane');
+
+  /* If user clicked a specific paired device that is NOT the currently connected one -> show its idle detail page with Connect button */
+  const selMem = STATE.selPeerBda ? STATE.mem.find(m => m.bda === STATE.selPeerBda) : null;
+  if (selMem && (!anyConn || selMem.bda !== activeBda)) {
+    emptyEl.style.display = 'none';
+    connEl.style.display  = 'none';
+    idleEl.style.display  = 'block';
+    document.getElementById('selPeerName').textContent = selMem.name || selMem.bda;
+    document.getElementById('selPeerCat').textContent  = selMem.cat || '';
+    document.getElementById('selPeerMac').textContent  = selMem.bda;
+    document.getElementById('selPeerPref').textContent = CLASSIC_CODECS[selMem.pref_codec] || 'Auto';
+    return;
+  }
+
+  /* If nothing is connected and nothing selected -> show ONLY clean empty state */
+  if (!anyConn) {
+    emptyEl.style.display = 'flex';
+    idleEl.style.display  = 'none';
+    connEl.style.display  = 'none';
+    return;
+  }
+
+  /* Show connected device workspace */
+  emptyEl.style.display = 'none';
+  idleEl.style.display  = 'none';
+  connEl.style.display  = 'block';
+
+  document.getElementById('btProtoBadge').textContent = leActive ? 'LE Audio' : 'A2DP';
+  const peerName = leActive ? (bl.peer_name || bl.peer_bda || 'LE Audio') : (bt.peer_name || bt.peer_bda);
+  const battPct = leActive ? (bl.battery ?? 255) : (bt.battery ?? 255);
+  const battEl = document.getElementById('btBattBadge');
+  if (battEl) {
+    if (battPct >= 0 && battPct <= 100) {
+      battEl.style.display = 'inline-flex';
+      battEl.textContent = `${battPct}%`;
+    } else {
+      battEl.style.display = 'none';
+    }
+  }
+  if (leActive) {
+    const c = bl.active_codec === 1 ? 'LC3plus' : 'LC3';
+    document.getElementById('btHeroName').textContent = peerName;
+    document.getElementById('btStateVal').textContent = bl.tws_stereo ? `Streaming · TWS (${bl.cis_cnt} CIS)` : 'LE Audio Active';
+    document.getElementById('btMacVal').textContent = bl.peer_bda || '--';
+    document.getElementById('btCodecVal').textContent = `${c} ${(bl.active_rate/1000).toFixed(1)}k · ${Math.round(bl.active_bitrate/1000)} kbps`;
+    document.getElementById('btVolStat').textContent = bl.vcp_active ? `${bl.vcp_vol} / 255 (VCP)` : '--';
+  } else {
+    const cname = CLASSIC_CODECS[bt.codec] || ('Codec#'+bt.codec);
+    const eqs = ['HQ','SQ','MQ'];
+    const ex = bt.codec === 1 ? ' ' + (eqs[bt.ldac_eqmid]||'') : '';
+    document.getElementById('btHeroName').textContent = peerName;
+    document.getElementById('btStateVal').textContent = bt.media_state === 1 ? 'Streaming' : 'Connected';
+    document.getElementById('btMacVal').textContent = bt.peer_bda;
+    document.getElementById('btCodecVal').textContent = `${cname}${ex} · ${(bt.bt_rate/1000).toFixed(1)} kHz · ${Math.round(bt.bt_bitrate/1000)} kbps`;
+    document.getElementById('btVolStat').textContent = `${bt.avrc_vol} / 127 (${Math.round(bt.avrc_vol * 100 / 127)}%)`;
+  }
+
+  /* Show Classic vs LE Audio codec section & hide irrelevant codec option cards */
+  document.getElementById('classicCodecZone').style.display = leActive ? 'none' : 'block';
+  document.getElementById('leCodecZone').style.display      = leActive ? 'block' : 'none';
+  document.getElementById('btnViewCaps').style.display      = leActive ? 'none' : 'inline-flex';
+  onCodecSelChange();
+
+  /* Hide LE Audio switch for Classic-only headphones */
+  const showLe = peerSupportsLeAudio(activeBda, peerName, leActive);
+  document.getElementById('leModeRow').style.display = showLe ? 'block' : 'none';
+  const sw = document.getElementById('leModeSwitch');
+  if (!STATE.leSwitching) {
+    sw.checked = leActive;
+    sw.disabled = false;
+  }
+  if (bt) {
+    document.querySelectorAll('#optLdac .seg-flat button').forEach(b => b.classList.toggle('active', +b.dataset.eqmid === bt.ldac_eqmid));
+  }
+  if (tm && Date.now() > STATE.aacEditUntil && document.activeElement !== document.getElementById('aacSlider')) {
+    const kb = Math.max(24, Math.min(320, Math.round((tm.aac_bps || 256000) / 1000)));
+    document.getElementById('aacSlider').value = kb;
+    document.getElementById('aacKbpsLbl').textContent = kb + ' kbps';
+    document.getElementById('aacVbr').checked = !!tm.aac_vbr;
+    document.getElementById('aacForce').checked = !!tm.aac_force;
+  }
+  if (bl) {
+    const stN = ['IDLE','SCANNING','CONNECTING','DISCOVERING','CONFIGURING','READY','STREAMING'];
+    document.getElementById('advBleStatus').textContent = stN[bl.state] || bl.state;
+  }
+}
+
+async function onLeModeToggle(enableLe) {
+  STATE.leSwitching = true;
+  const sw = document.getElementById('leModeSwitch');
+  const tag = document.getElementById('leSwitchingTag');
+  sw.disabled = true; tag.style.display = 'inline-flex';
+  await rpc('bt_switch_le_audio', { enable: enableLe });
+  setTimeout(() => {
+    STATE.leSwitching = false;
+    tag.style.display = 'none';
+    sw.disabled = false;
+    pollOnce(true);
+  }, 2800);
+}
+
+function forgetActivePeer() {
+  const bda = STATE.bt?.link_state >= 2 ? STATE.bt.peer_bda : (STATE.ble?.connected ? STATE.ble.peer_bda : '');
+  if (!bda) return;
+  rpc('bt_forget', { bda }).then(() => { toast('Removed ' + bda); pollOnce(true); });
+}
+
+function disconnectActivePeer() {
+  STATE.selPeerBda = '';
+  const leActive = !!(STATE.ble && STATE.ble.connected);
+  const cmd = leActive ? 'ble_disconnect' : 'bt_disconnect';
+  rpc(cmd).then(() => { toast(t('toast_disc')); pollOnce(true); });
+}
+
+function markAacEditing() { STATE.aacEditUntil = Date.now() + 1800; }
+
+function onCodecSelChange() {
+  const sel = +document.getElementById('codecSel').value;
+  const activeC = (STATE.bt && STATE.bt.link_state >= 2) ? STATE.bt.codec : 0;
+  /* When selector is Auto (0), only show detail panel matching the currently active codec.
+   * Firmware bt_codec_kind_t: 1=LDAC, 2=AAC, 3=SBC, 4=LHDCV5, 5=APTX_HD, 6=APTX, 7=APTX_LL */
+  const eff = (sel === 0) ? activeC : sel;
+  document.getElementById('optLdac').style.display = (eff === 1) ? 'block' : 'none';
+  document.getElementById('optLhdc').style.display = (eff === 4) ? 'block' : 'none';
+  document.getElementById('optAac').style.display  = (eff === 2) ? 'block' : 'none';
+  document.getElementById('optSbc').style.display  = (eff === 3) ? 'block' : 'none';
+}
+async function applyMainBleCodec() {
+  const r = await rpc('ble_set_codec', {
+    codec: +document.getElementById('mainBleCodecSel').value,
+    rate: +document.getElementById('mainBleRateSel').value,
+    dur_code: +document.getElementById('mainBleDurSel').value,
+    kbps: +document.getElementById('mainBleKbps').value
+  });
+  toast(r.ok ? t('toast_applied') : 'Failed');
+}
+async function applyClassicCodec() {
+  const res = await rpc('bt_set_codec', { codec:+document.getElementById('codecSel').value, eqmid:0, rate:+document.getElementById('rateSel').value });
+  toast(res.ok ? t('toast_applied') : 'Failed');
+}
+async function setLdacEqmid(eq) {
+  await rpc('bt_set_codec', { codec:1, eqmid:eq, rate: STATE.bt?.bt_rate || 96000 });
+  toast(t('toast_applied'));
+}
+async function applyAacParams() {
+  markAacEditing();
+  await rpc('bt_set_aac', { bps:(+document.getElementById('aacSlider').value)*1000, vbr:document.getElementById('aacVbr').checked, force:document.getElementById('aacForce').checked });
+  toast(t('toast_applied'));
+  setTimeout(() => pollOnce(false), 200);
+}
+async function applySbcParams() {
+  await rpc('bt_set_sbc', { bitpool:+document.getElementById('sbcSlider').value, dual:document.getElementById('sbcDual').checked });
+  toast(t('toast_applied'));
+}
+function openPairedCtx(ev, bda, name) {
+  ev.preventDefault(); closeMenus();
+  const m = document.getElementById('pairedCtx');
+  m.innerHTML = `
+    <button class="dd-item" onclick="closeMenus();rpc('bt_connect',{bda:'${bda}'})">${t('ctx_connect')}</button>
+    <button class="dd-item" style="color:var(--err)" onclick="closeMenus();rpc('bt_forget',{bda:'${bda}'}).then(()=>pollOnce(true))">${t('ctx_forget')}</button>
+  `;
+  m.style.left = Math.min(ev.clientX, window.innerWidth - 160) + 'px';
+  m.style.top  = Math.min(ev.clientY, window.innerHeight - 90) + 'px';
+  m.classList.add('open');
+}
+
+/* Pure Black & White Monochrome Codec Emblems (Questyle / Hi-Res typographic style) */
+const CODEC_BRANDS = {
+  LDAC: {
+    bg:'#FFFFFF', fg:'#111111',
+    logo:'<svg viewBox="0 0 76 34" width="72" height="32"><rect x="3" y="4" width="70" height="26" rx="2" fill="none" stroke="#111111" stroke-width="1.5"/><rect x="65" y="4" width="8" height="26" rx="1" fill="#111111"/><text x="34" y="21.5" text-anchor="middle" fill="#111111" font-family="Segoe UI, Arial" font-weight="800" font-size="14" letter-spacing="1.8">LDAC</text></svg>',
+    mini:'<svg viewBox="0 0 46 20" width="44" height="19"><rect x="1" y="2" width="44" height="16" rx="1.5" fill="none" stroke="#111111" stroke-width="1.3"/><rect x="40" y="2" width="5" height="16" fill="#111111"/><text x="20.5" y="13.5" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="800" font-size="9.5" letter-spacing="0.8">LDAC</text></svg>',
+    title:'LDAC (Sony)', zh:'索尼高解析度无线音频编解码器 · 最高 96 kHz / 24-bit · 990 kbps', en:'Sony Hi-Res Wireless Audio · Up to 96 kHz / 24-bit · 990 kbps'
+  },
+  LHDC5: {
+    bg:'#FFFFFF', fg:'#111111',
+    logo:'<svg viewBox="0 0 76 34" width="72" height="32"><rect x="3" y="4" width="70" height="26" rx="2" fill="none" stroke="#111111" stroke-width="1.5"/><text x="38" y="18.5" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="800" font-size="12.5" letter-spacing="0.8">LHDC V5</text><text x="38" y="27" text-anchor="middle" fill="#555555" font-family="Segoe UI" font-weight="600" font-size="6.5" letter-spacing="1.2">SAVITECH</text></svg>',
+    mini:'<svg viewBox="0 0 54 20" width="52" height="19"><rect x="1" y="2" width="52" height="16" rx="1.5" fill="none" stroke="#111111" stroke-width="1.3"/><text x="27" y="13.5" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="800" font-size="9">LHDC V5</text></svg>',
+    title:'LHDC V5 (Savitech)', zh:'盛微先进高解析度低延迟编解码器 · 最高 192 kHz / 1000 kbps', en:'Savitech Hi-Res Low-Latency · Up to 192 kHz / 1000 kbps'
+  },
+  LHDC34: {
+    bg:'#FFFFFF', fg:'#666666',
+    logo:'<svg viewBox="0 0 76 34" width="72" height="32"><rect x="3" y="4" width="70" height="26" rx="2" fill="none" stroke="#999999" stroke-width="1.3" stroke-dasharray="3 2"/><text x="38" y="21" text-anchor="middle" fill="#666666" font-family="Segoe UI" font-weight="700" font-size="11">LHDC 3/4</text></svg>',
+    mini:'',
+    title:'LHDC V3 / V4 (Savitech)', zh:'旧版盛微高清编解码器（当前固件仅启用 V5）', en:'Legacy Savitech LHDC V3/V4 (firmware uses V5)', unsup:true
+  },
+  APTXHD: {
+    bg:'#FFFFFF', fg:'#111111',
+    logo:'<svg viewBox="0 0 76 34" width="72" height="32"><rect x="3" y="6" width="22" height="22" rx="3" fill="#111111"/><path d="M9 12l10 10M19 12L9 22" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/><text x="51" y="16" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="700" font-size="7.5">Qualcomm</text><text x="51" y="26.5" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="800" font-size="10.5">aptX HD</text></svg>',
+    mini:'<svg viewBox="0 0 56 20" width="54" height="19"><rect x="1" y="3" width="14" height="14" rx="2" fill="#111111"/><path d="M4.5 6.5l7 7M11.5 6.5l-7 7" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/><text x="36" y="13.5" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="800" font-size="9">aptX HD</text></svg>',
+    title:'Qualcomm aptX HD', zh:'高通 24-bit 高清蓝牙音频编解码器 · 576 kbps', en:'Qualcomm 24-bit High-Definition Audio · 576 kbps'
+  },
+  APTXLL: {
+    bg:'#FFFFFF', fg:'#111111',
+    logo:'<svg viewBox="0 0 76 34" width="72" height="32"><rect x="3" y="6" width="22" height="22" rx="3" fill="#111111"/><path d="M9 12l10 10M19 12L9 22" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/><text x="51" y="16" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="700" font-size="7.5">Qualcomm</text><text x="51" y="26.5" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="800" font-size="10.5">aptX LL</text></svg>',
+    mini:'<svg viewBox="0 0 54 20" width="52" height="19"><rect x="1" y="3" width="14" height="14" rx="2" fill="#111111"/><path d="M4.5 6.5l7 7M11.5 6.5l-7 7" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/><text x="35" y="13.5" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="800" font-size="9">aptX LL</text></svg>',
+    title:'Qualcomm aptX Low Latency', zh:'高通超低延迟蓝牙编解码器 · 游戏与影音同步优化', en:'Qualcomm Ultra-Low Latency Audio for gaming & video'
+  },
+  APTX: {
+    bg:'#FFFFFF', fg:'#111111',
+    logo:'<svg viewBox="0 0 76 34" width="72" height="32"><rect x="3" y="6" width="22" height="22" rx="3" fill="#111111"/><path d="M9 12l10 10M19 12L9 22" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/><text x="51" y="16" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="700" font-size="7.5">Qualcomm</text><text x="51" y="26.5" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="800" font-size="11.5">aptX</text></svg>',
+    mini:'<svg viewBox="0 0 46 20" width="44" height="19"><rect x="1" y="3" width="14" height="14" rx="2" fill="#111111"/><path d="M4.5 6.5l7 7M11.5 6.5l-7 7" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/><text x="31" y="13.5" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="800" font-size="9.5">aptX</text></svg>',
+    title:'Qualcomm aptX', zh:'高通经典 CD 级低延迟音频编解码器 · 352 kbps', en:'Qualcomm Classic CD-like Audio · 352 kbps'
+  },
+  AAC: {
+    bg:'#FFFFFF', fg:'#111111',
+    logo:'<svg viewBox="0 0 76 34" width="72" height="32"><rect x="3" y="4" width="70" height="26" rx="2" fill="none" stroke="#111111" stroke-width="1.5"/><text x="38" y="21.5" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="800" font-size="14.5" letter-spacing="2">AAC</text></svg>',
+    mini:'<svg viewBox="0 0 38 20" width="36" height="19"><rect x="1" y="2" width="36" height="16" rx="1.5" fill="none" stroke="#111111" stroke-width="1.3"/><text x="19" y="13.5" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="800" font-size="9.5" letter-spacing="1">AAC</text></svg>',
+    title:'AAC-LC (MPEG-2/4)', zh:'高级音频编码 · 心理声学高效压缩，兼容 iOS / Android', en:'Advanced Audio Coding · High-efficiency psychoacoustic codec'
+  },
+  SBC: {
+    bg:'#FFFFFF', fg:'#111111',
+    logo:'<svg viewBox="0 0 76 34" width="72" height="32"><rect x="3" y="4" width="70" height="26" rx="2" fill="none" stroke="#111111" stroke-width="1.5"/><text x="38" y="21.5" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="800" font-size="14.5" letter-spacing="2">SBC</text></svg>',
+    mini:'<svg viewBox="0 0 38 20" width="36" height="19"><rect x="1" y="2" width="36" height="16" rx="1.5" fill="none" stroke="#111111" stroke-width="1.3"/><text x="19" y="13.5" text-anchor="middle" fill="#111111" font-family="Segoe UI" font-weight="800" font-size="9.5" letter-spacing="1">SBC</text></svg>',
+    title:'SBC (Subband Codec)', zh:'蓝牙 A2DP 标准通用编解码器 · 支持高 Bitpool / Dual-Ch XQ', en:'Bluetooth A2DP Mandatory Codec · Supports high Bitpool & XQ'
+  },
+  LC3: {
+    bg:'#FFFFFF', fg:'#111111',
+    logo:'<svg viewBox="0 0 76 34" width="72" height="32"><rect x="3" y="4" width="70" height="26" rx="2" fill="#111111"/><text x="38" y="21.5" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI" font-weight="800" font-size="14" letter-spacing="1.5">LC3</text></svg>',
+    mini:'<svg viewBox="0 0 38 20" width="36" height="19"><rect x="1" y="2" width="36" height="16" rx="2" fill="#111111"/><text x="19" y="13.5" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI" font-weight="800" font-size="9.5" letter-spacing="0.8">LC3</text></svg>',
+    title:'LC3 (LE Audio)', zh:'蓝牙低功耗音频核心编解码器 · 低延迟高效率', en:'Bluetooth LE Audio Low Complexity Codec'
+  },
+  LC3PLUS: {
+    bg:'#FFFFFF', fg:'#111111',
+    logo:'<svg viewBox="0 0 76 34" width="72" height="32"><rect x="3" y="4" width="70" height="26" rx="2" fill="#111111"/><text x="38" y="21.5" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI" font-weight="800" font-size="12" letter-spacing="0.5">LC3plus</text></svg>',
+    mini:'<svg viewBox="0 0 50 20" width="48" height="19"><rect x="1" y="2" width="48" height="16" rx="2" fill="#111111"/><text x="25" y="13.5" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI" font-weight="800" font-size="9">LC3plus</text></svg>',
+    title:'LC3plus Hi-Res', zh:'Fraunhofer 高解析度低功耗音频 · 最高 96 kHz / 24-bit', en:'Fraunhofer Hi-Res LE Audio · Up to 96 kHz / 24-bit'
+  },
+  MIHC: {
+    bg:'#FFFFFF', fg:'#666666',
+    logo:'<svg viewBox="0 0 76 34" width="72" height="32"><rect x="3" y="4" width="70" height="26" rx="2" fill="none" stroke="#999999" stroke-width="1.3" stroke-dasharray="3 2"/><text x="38" y="21.5" text-anchor="middle" fill="#666666" font-family="Segoe UI" font-weight="700" font-size="13">MIHC</text></svg>',
+    mini:'',
+    title:'MIHC (Xiaomi)', zh:'小米私有高清蓝牙音频协议（当前固件不支持）', en:'Xiaomi Proprietary Hi-Res Protocol (unsupported)', unsup:true
+  }
+};
+
+function parseCapsVisual(raw) {
+  const found = new Map();
+  for (const line of raw.split(/\r?\n/)) {
+    const m = line.match(/SEID\s+(\d+):\s*(.+)/);
+    if (!m) continue;
+    const seid = m[1], rest = m[2].trim();
+    let key = '';
+    if (/LDAC/i.test(rest)) key = 'LDAC';
+    else if (/LHDC-V5|LHDC V5/i.test(rest)) key = 'LHDC5';
+    else if (/LHDC-V3|LHDC-V4|LHDC/i.test(rest)) key = 'LHDC34';
+    else if (/aptX-HD|aptX HD/i.test(rest)) key = 'APTXHD';
+    else if (/aptX-LL|aptX LL/i.test(rest)) key = 'APTXLL';
+    else if (/aptX/i.test(rest)) key = 'APTX';
+    else if (/AAC/i.test(rest)) key = 'AAC';
+    else if (/MIHC/i.test(rest)) key = 'MIHC';
+    else if (/SBC/i.test(rest)) key = 'SBC';
+    else continue;
+    if (!found.has(key)) found.set(key, { seids: [seid], detail: rest });
+    else found.get(key).seids.push(seid);
+  }
+  if (!found.size) return `<div style="padding:18px;text-align:center;color:var(--text-muted)">${LANG==='zh-CN'?'暂无耳机能力记录（请先连接耳机）':'No capabilities reported yet.'}</div>`;
+  const order = ['LDAC','LHDC5','APTXHD','APTXLL','APTX','AAC','SBC','LHDC34','MIHC'];
+  return order.filter(k => found.has(k)).map(k => {
+    const b = CODEC_BRANDS[k], info = found.get(k);
+    const unsupTag = b.unsup ? `<span class="tag-subtle">${LANG==='zh-CN'?'暂不支持':'Unsupported'}</span>` : `<span class="tag-subtle tag-accent">${LANG==='zh-CN'?'已支持':'Supported'}</span>`;
+    return `<div class="cap-card ${b.unsup ? 'unsup' : ''}">
+      <div class="cap-logo" style="background:${b.bg}">${b.logo}</div>
+      <div class="cap-info">
+        <div class="cap-name"><span>${b.title}</span>${unsupTag}</div>
+        <div class="cap-desc">${LANG==='zh-CN' ? b.zh : b.en}</div>
+        <div class="cap-meta num">SEID ${info.seids.join(', ')}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function showCapsModal() {
+  document.getElementById('capsModal').classList.add('open');
+  document.getElementById('capsVisualList').innerHTML = `<div style="padding:16px;color:var(--text-sec)">Querying...</div>`;
+  document.getElementById('capsModalBody').textContent = 'Querying peer SEPs...';
+  const res = await rpc('cli_exec', { text: 'caps' });
+  const raw = (res.ok && res.data?.out) ? res.data.out.trim() : '';
+  document.getElementById('capsModalBody').textContent = raw || 'No peer connected.';
+  document.getElementById('capsVisualList').innerHTML = parseCapsVisual(raw);
+}
+
+/* Pair Modal */
+function openPairModal() {
+  document.getElementById('pairModal').classList.add('open');
+  rpc('bt_scan', { sec: 8 });
+  pollOnce(true);
+}
+function closePairModal() { document.getElementById('pairModal').classList.remove('open'); }
+function renderPairModalList(list) {
+  const el = document.getElementById('pairScanList');
+  if (!list.length) { el.innerHTML = `<div style="padding:18px;text-align:center;color:var(--text-muted)">Scanning...</div>`; return; }
+  el.innerHTML = list.map(s => `<div class="scan-row">
+    <div style="min-width:0">
+      <div style="font-weight:500" class="ellip">${escHtml(s.name || s.bda)}</div>
+      <div style="font-size:12px;color:var(--text-sec)" class="num">${s.bda} · ${s.rssi} dBm · ${escHtml(s.cat)}</div>
+    </div>
+    <button class="btn btn-sm btn-soft" onclick="rpc('bt_connect',{idx:${s.idx}});closePairModal();toast('Connecting...')">${t('btn_connect')}</button>
+  </div>`).join('');
+}
+
+function updateRxPane(rx) {
+  const cname = RX_CODECS[rx.classic_codec] || ('Codec#'+rx.classic_codec);
+  document.getElementById('rxHeroTitle').textContent = rx.classic_conn ? (rx.peer_name || rx.peer_bda) : 'ESP32-S31 RX';
+  document.getElementById('rxClassicVal').textContent = rx.classic_stream ? 'Streaming' : (rx.classic_conn ? 'Connected' : 'Standby');
+  document.getElementById('rxCodecVal').textContent = rx.classic_conn ? `${cname} · ${(rx.bt_rate/1000).toFixed(1)} kHz` : '--';
+  document.getElementById('rxBleVal').textContent = rx.ble_stream ? `${rx.ble_lc3plus?'LC3plus':'LC3'} ${(rx.ble_rate/1000).toFixed(1)}k (${rx.ble_cis} CIS)` : 'Standby';
+  document.getElementById('rxUsbVal').textContent = rx.usb_cap_active ? `${(rx.usb_cap_rate/1000).toFixed(1)} kHz (${rx.asrc_ppm>=0?'+':''}${rx.asrc_ppm} ppm)` : 'Idle';
+  document.getElementById('rxVolChk').checked = !!rx.vol_dsp_mode;
+  document.getElementById('rxDiscChk').checked = !!rx.discoverable;
+  document.getElementById('rxAutoChk').checked = !!rx.auto_reconnect;
+}
+
+/* ==================== View 3: Modular DSP V2 Rack + 9 Visualizers ==================== */
+function utf8Trunc(str, maxBytes) {
+  const enc = new TextEncoder();
+  let out = '', bytes = 0;
+  for (const ch of String(str || '')) {
+    const n = enc.encode(ch).length;
+    if (bytes + n > maxBytes) break;
+    out += ch;
+    bytes += n;
+  }
+  return out;
+}
+
+function makeDefaultSlot(type, uid) {
+  /* Leave label empty by default so UI displays full localized module name (e.g. 动态等响度)
+   * without hitting the 11-byte UTF-8 firmware slot label limit; users can still set custom labels. */
+  const s = { type, enabled: true, uid, flags: 0, label: '', p: {} };
+  if (type === 1) {
+    const f = [31,62,125,250,500,1000,2000,4000,8000,16000];
+    s.p.bands = f.map(hz => ({ enabled:true, type:0, freq_hz:hz, gain_db:0, q:1.414 }));
+  } else if (type === 2) s.p = { gain_db:0, balance:0, width:1.0, mono_fold:false, invert_l:false, invert_r:false };
+  else if (type === 3) s.p = { cutoff_hz:700, feed_db:4.5, preset:1 };
+  else if (type === 4) s.p = { cutoff_hz:90, drive:0.8, mix:0.35, subsonic_hz:25 };
+  else if (type === 5) s.p = { freq_hz:3500, drive:0.6, mix:0.25, mode:0 };
+  else if (type === 6) s.p = { strength:0.6, ref_db:-20, bass_max_db:7.5, treb_max_db:4.0 };
+  else if (type === 7) s.p = { thresh_db:-18, ratio:3.0, attack_ms:12, release_ms:140, makeup_db:3.0, knee_db:6.0 };
+  else if (type === 8) s.p = { ceil_db:-0.5, release_ms:60, soft_mode:true };
+  else if (type === 9) {
+    s.p = {
+      mode: 0, xover_order: 0, active_band: 0, xover_f1_hz: 220, xover_q1: 0.707, xover_f2_hz: 2500, xover_q2: 0.707,
+      bands: [
+        { enabled:true, pregain_db:0, thresh_db:-18, ratio:4.0, attack_ms:5, release_ms:120, knee_db:4, makeup_db:2 },
+        { enabled:true, pregain_db:0, thresh_db:-16, ratio:3.0, attack_ms:8, release_ms:150, knee_db:4, makeup_db:1 },
+        { enabled:true, pregain_db:0, thresh_db:-14, ratio:2.5, attack_ms:4, release_ms:100, knee_db:4, makeup_db:0 },
+      ]
+    };
+  }
+  return s;
+}
+
+function nextUid() {
+  const used = new Set((STATE.dsp?.slots || []).map(s => s.uid));
+  for (let u = 1; u < 255; u++) if (!used.has(u)) return u;
+  return 1;
+}
+function setUnsaved(flag) {
+  STATE.unsaved = flag;
+  document.getElementById('unsavedDot').classList.toggle('show', flag);
+}
+
+async function loadDspFromChip() {
+  const res = await rpc('dspv2_get');
+  if (res.ok && res.data?.slots) {
+    STATE.dsp = res.data;
+    STATE.dspLoadedForPath = STATE.curPath;
+    if (STATE.selSlotIdx >= STATE.dsp.slots.length) STATE.selSlotIdx = Math.max(0, STATE.dsp.slots.length - 1);
+    setUnsaved(false);
+    renderDspAll();
+  }
+}
+
+function scheduleDspSync(autoEnable = true) {
+  if (!STATE.dsp) return;
+  if (autoEnable && !STATE.dsp.master_enable) {
+    STATE.dsp.master_enable = true;
+    document.getElementById('dspMasterChk').checked = true;
+  }
+  setUnsaved(true);
+  clearTimeout(STATE.syncTimer);
+  STATE.syncTimer = setTimeout(() => rpc('dspv2_set', { cfg: STATE.dsp }), 45);
+}
+
+function onDspMasterToggle(en) {
+  if (!STATE.dsp) return;
+  STATE.dsp.master_enable = en;
+  setUnsaved(true);
+  rpc('dspv2_set', { cfg: STATE.dsp });
+}
+function onDspPreamp(v) {
+  if (!STATE.dsp) return;
+  STATE.dsp.preamp_db = v;
+  document.getElementById('dspPreampLbl').textContent = (v >= 0 ? '+' : '') + v.toFixed(1) + ' dB';
+  scheduleDspSync(true);
+}
+async function saveDspNvs() {
+  if (!STATE.dsp) return;
+  await rpc('dspv2_set', { cfg: STATE.dsp });
+  const res = await rpc('dspv2_save', { action: 0 });
+  if (res.ok) { setUnsaved(false); toast(t('toast_saved')); }
+}
+async function reloadDspNvs() {
+  const res = await rpc('dspv2_save', { action: 2 });
+  if (res.ok && res.data?.slots) { STATE.dsp = res.data; setUnsaved(false); renderDspAll(); toast('Reloaded'); }
+}
+async function resetDspDefaults() {
+  const res = await rpc('dspv2_save', { action: 1 });
+  if (res.ok && res.data?.slots) { STATE.dsp = res.data; STATE.selSlotIdx = 0; setUnsaved(true); renderDspAll(); toast('Defaults restored'); }
+}
+
+function renderDspAll() {
+  if (!STATE.dsp) return;
+  document.getElementById('dspMasterChk').checked = !!STATE.dsp.master_enable;
+  document.getElementById('dspPreampSlider').value = STATE.dsp.preamp_db;
+  document.getElementById('dspPreampLbl').textContent = (STATE.dsp.preamp_db >= 0 ? '+' : '') + STATE.dsp.preamp_db.toFixed(1) + ' dB';
+  renderRack();
+  renderInspector();
+}
+
+function getLiveRackIoInfo() {
+  const pcName = STATE.pcName || 'Windows PC';
+  let peerName = LANG === 'zh-CN' ? '未连接耳机' : 'No Headset';
+  let codecKey = '';
+  let linkTag = 'BT 5.4';
+  let rateTxt = '';
+  if (STATE.mode === 'rx' && STATE.rx) {
+    const rx = STATE.rx;
+    if (rx.ble_stream || rx.ble_conn) {
+      peerName = rx.peer_name || 'LE Audio Source';
+      codecKey = rx.ble_lc3plus ? 'LC3PLUS' : 'LC3';
+      linkTag = 'LE Audio';
+      rateTxt = rx.ble_rate ? `${(rx.ble_rate/1000).toFixed(1)}k` : '';
+    } else if (rx.classic_conn) {
+      peerName = rx.peer_name || rx.peer_bda || 'BT Source';
+      const map = { 1:'SBC', 2:'AAC', 3:'LDAC', 4:'LHDC5', 5:'APTX', 6:'APTXHD', 7:'APTXLL' };
+      codecKey = map[rx.classic_codec] || '';
+      rateTxt = rx.bt_rate ? `${(rx.bt_rate/1000).toFixed(1)}k` : '';
+    }
+  } else {
+    const bl = STATE.ble, bt = STATE.bt;
+    if (bl && bl.connected && bl.state >= 5) {
+      peerName = bl.peer_name || bl.peer_bda || 'LE Audio';
+      codecKey = bl.active_codec === 1 ? 'LC3PLUS' : 'LC3';
+      linkTag = 'LE Audio';
+      rateTxt = bl.active_rate ? `${(bl.active_rate/1000).toFixed(1)}k` : '';
+    } else if (bt && bt.link_state >= 2) {
+      peerName = bt.peer_name || bt.peer_bda || 'Headset';
+      const map = { 1:'LDAC', 2:'AAC', 3:'SBC', 4:'LHDC5', 5:'APTXHD', 6:'APTX', 7:'APTXLL' };
+      codecKey = map[bt.codec] || '';
+      rateTxt = bt.bt_rate ? `${(bt.bt_rate/1000).toFixed(1)}k` : '';
+    }
+  }
+  const usbRate = STATE.mode === 'rx'
+    ? (STATE.rx?.usb_cap_rate ? `${(STATE.rx.usb_cap_rate/1000).toFixed(1)}k` : '')
+    : (STATE.bt?.usb_play_rate ? `${(STATE.bt.usb_play_rate/1000).toFixed(1)}k` : '');
+  return { pcName, peerName, codecKey, linkTag, rateTxt, usbRate };
+}
+
+function maybeRefreshRackIo() {
+  const io = getLiveRackIoInfo();
+  const sig = `${STATE.mode}|${io.pcName}|${io.peerName}|${io.codecKey}|${io.linkTag}|${io.rateTxt}|${io.usbRate}`;
+  if (sig !== STATE.lastRackSig) {
+    STATE.lastRackSig = sig;
+    if (STATE.dsp) renderRack();
+  }
+}
+
+let _dragIdx = -1;
+function renderRack() {
+  const flow = document.getElementById('rackFlow');
+  const slots = STATE.dsp?.slots || [];
+  const io = getLiveRackIoInfo();
+  const pcSvg = `<svg class="rack-io-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="12" rx="2"></rect><line x1="8" y1="20" x2="16" y2="20"></line><line x1="12" y1="16" x2="12" y2="20"></line></svg>`;
+  const hpSvg = `<svg class="rack-io-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 14v-2a8 8 0 0 1 16 0v2"></path><rect x="3" y="13" width="4" height="7" rx="1.5"></rect><rect x="17" y="13" width="4" height="7" rx="1.5"></rect></svg>`;
+  const codecLogo = (io.codecKey && CODEC_BRANDS[io.codecKey]?.mini)
+    ? `<span class="rack-codec-mini" title="${CODEC_BRANDS[io.codecKey].title}">${CODEC_BRANDS[io.codecKey].mini}</span>`
+    : '';
+  const pcNode = `<div class="rack-io" title="${escHtml(io.pcName)}">${pcSvg}<div class="rack-io-meta"><div class="rack-io-title ellip">${escHtml(io.pcName)}</div><div class="rack-io-sub num">UAC2${io.usbRate ? ' · '+io.usbRate : ''}</div></div></div>`;
+  const btNode = `<div class="rack-io" title="${escHtml(io.peerName)}">${hpSvg}<div class="rack-io-meta"><div class="rack-io-title ellip">${escHtml(io.peerName)}</div><div class="rack-io-sub num">${codecLogo}${io.rateTxt ? '<span>'+io.rateTxt+'</span>' : ''}</div></div></div>`;
+  const arrowWithTag = (tag) => `<div class="rack-arrow-wrap"><span class="rack-arrow-tag">${tag}</span><span class="rack-arrow">→</span></div>`;
+
+  let html = (STATE.mode === 'rx') ? btNode : pcNode;
+  slots.forEach((sl, idx) => {
+    const col = MOD_COLORS[sl.type] || '#666';
+    const sel = idx === STATE.selSlotIdx ? 'selected' : '';
+    const byp = sl.enabled ? '' : 'bypassed';
+    const name = sl.label || t('mod_' + sl.type);
+    const firstTag = (idx === 0) ? (STATE.mode === 'rx' ? io.linkTag : 'USB') : '';
+    html += (firstTag ? arrowWithTag(firstTag) : `<span class="rack-arrow">→</span>`) + `
+      <div class="slot-card ${sel} ${byp}" draggable="true"
+           ondragstart="onSlotDragStart(event,${idx})" ondragover="onSlotDragOver(event,${idx})"
+           ondragleave="this.classList.remove('drag-over')" ondrop="onSlotDrop(event,${idx})"
+           ondragend="this.classList.remove('dragging')"
+           onclick="selectSlot(${idx})" oncontextmenu="openSlotCtx(event,${idx})">
+        <div class="slot-hover-acts">
+          <button class="slot-hbtn" title="${t('dsp_dup')}" onclick="event.stopPropagation();dupSlot(${idx})">⧉</button>
+          <button class="slot-hbtn del" title="${t('dsp_del')}" onclick="event.stopPropagation();delSlot(${idx})">✕</button>
+        </div>
+        <div class="slot-color" style="background:${col}"></div>
+        <span class="slot-name ellip" title="${escHtml(name)}">${escHtml(name)}</span>
+        <button class="slot-dot ${sl.enabled ? 'on' : ''}" title="Bypass / Enable" onclick="event.stopPropagation();toggleSlot(${idx})"></button>
+      </div>`;
+  });
+  if (slots.length < 8) {
+    html += `<span class="rack-arrow">→</span>
+      <button class="add-slot-btn" onclick="openAddModMenu(event)">+ ${t('dsp_add')}</button>`;
+  }
+  const endTag = (STATE.mode === 'rx') ? 'USB' : io.linkTag;
+  html += arrowWithTag(endTag) + ((STATE.mode === 'rx') ? pcNode : btNode);
+  flow.innerHTML = html;
+}
+
+function openAddModMenu(ev) {
+  ev.stopPropagation(); closeMenus();
+  const m = document.getElementById('addModMenu');
+  const order = [9, 1, 2, 3, 4, 5, 6, 7, 8]; /* Put new Multiband DRC right at top! */
+  m.innerHTML = order.map(tp => `<button class="dd-item" onclick="closeMenus();addSlotType(${tp})">
+    <span style="width:8px;height:8px;border-radius:50%;background:${MOD_COLORS[tp]};flex-shrink:0"></span>
+    <span>${t('mod_' + tp)}</span>
+  </button>`).join('');
+  const r = ev.currentTarget.getBoundingClientRect();
+  m.style.left = Math.min(r.left, window.innerWidth - 220) + 'px';
+  m.style.top  = Math.min(r.bottom + 4, window.innerHeight - 310) + 'px';
+  m.classList.add('open');
+}
+function openSlotCtx(ev, idx) {
+  ev.preventDefault(); closeMenus();
+  const m = document.getElementById('slotCtx');
+  m.innerHTML = `
+    <button class="dd-item" onclick="closeMenus();toggleSlot(${idx})">Toggle Bypass</button>
+    <button class="dd-item" onclick="closeMenus();dupSlot(${idx})">${t('dsp_dup')}</button>
+    <button class="dd-item" style="color:var(--err)" onclick="closeMenus();delSlot(${idx})">${t('dsp_del')}</button>
+  `;
+  m.style.left = Math.min(ev.clientX, window.innerWidth - 160) + 'px';
+  m.style.top  = Math.min(ev.clientY, window.innerHeight - 120) + 'px';
+  m.classList.add('open');
+}
+function toggleMoreMenu(ev) {
+  ev.stopPropagation();
+  const el = document.getElementById('dspMoreMenu');
+  const was = el.classList.contains('open');
+  closeMenus();
+  if (!was) el.classList.add('open');
+}
+function closeMenus() {
+  document.querySelectorAll('.dropdown,.ctx-menu').forEach(x => x.classList.remove('open'));
+}
+document.addEventListener('click', closeMenus);
+
+function onSlotDragStart(ev, idx) { _dragIdx = idx; ev.currentTarget.classList.add('dragging'); ev.dataTransfer.effectAllowed = 'move'; }
+function onSlotDragOver(ev, idx) { ev.preventDefault(); if (_dragIdx !== idx) ev.currentTarget.classList.add('drag-over'); }
+function onSlotDrop(ev, idx) {
+  ev.preventDefault(); ev.currentTarget.classList.remove('drag-over');
+  if (_dragIdx < 0 || _dragIdx === idx || !STATE.dsp) return;
+  const arr = STATE.dsp.slots;
+  const [moved] = arr.splice(_dragIdx, 1);
+  arr.splice(idx, 0, moved);
+  STATE.selSlotIdx = idx; _dragIdx = -1;
+  renderRack(); renderInspector(); scheduleDspSync(false);
+}
+function selectSlot(i) { STATE.selSlotIdx = i; renderRack(); renderInspector(); }
+function toggleSlot(i) { const sl = STATE.dsp.slots[i]; sl.enabled = !sl.enabled; renderRack(); renderInspector(); scheduleDspSync(sl.enabled); }
+function dupSlot(i) {
+  const arr = STATE.dsp.slots;
+  if (arr.length >= 8) return toast('Max 8 slots');
+  const cp = JSON.parse(JSON.stringify(arr[i]));
+  cp.uid = nextUid();
+  cp.label = cp.label ? (utf8Trunc(cp.label, 9) + '_2') : '';
+  arr.splice(i + 1, 0, cp); STATE.selSlotIdx = i + 1;
+  renderRack(); renderInspector(); scheduleDspSync(false);
+}
+function delSlot(i) {
+  const arr = STATE.dsp.slots;
+  if (arr.length <= 1) return toast('Keep at least 1 slot');
+  arr.splice(i, 1); STATE.selSlotIdx = Math.min(STATE.selSlotIdx, arr.length - 1);
+  renderRack(); renderInspector(); scheduleDspSync(false);
+}
+function addSlotType(tp) {
+  const arr = STATE.dsp.slots;
+  if (arr.length >= 8) return toast('Max 8 slots');
+  arr.push(makeDefaultSlot(tp, nextUid()));
+  STATE.selSlotIdx = arr.length - 1;
+  renderRack(); renderInspector(); scheduleDspSync(true);
+}
+
+/* ==================== Slot Inspectors + All 9 Interactive Visualizers ==================== */
+function renderInspector() {
+  const sl = STATE.dsp?.slots?.[STATE.selSlotIdx];
+  const body = document.getElementById('inspBody');
+  const acts = document.getElementById('inspActions');
+  if (!sl) { body.innerHTML = ''; return; }
+
+  const displayName = sl.label || t('mod_' + sl.type);
+  document.getElementById('inspTitle').textContent = sl.label ? `${displayName} (${t('mod_' + sl.type)})` : displayName;
+  document.getElementById('inspDesc').textContent = '';
+  acts.innerHTML = `
+    <input type="text" value="${escHtml(sl.label || '')}" placeholder="${escHtml(t('mod_' + sl.type))}" maxlength="11" style="width:118px;height:28px;font-size:12px"
+      onchange="const v=utf8Trunc(this.value.trim(),11);this.value=v;STATE.dsp.slots[STATE.selSlotIdx].label=v;renderRack();renderInspector();scheduleDspSync(false)" />
+    <label class="toggle"><input type="checkbox" ${sl.enabled?'checked':''} onchange="toggleSlot(STATE.selSlotIdx)" /><span class="toggle-track"></span></label>
+  `;
+
+  if (sl.type === 1) renderPeqEditor(sl, body);
+  else if (sl.type === 9) renderDrcEditor(sl, body);
+  else if (sl.type === 7) renderCompEditor(sl, body);
+  else if (sl.type === 8) renderLimEditor(sl, body);
+  else if (sl.type === 4) renderVbassEditor(sl, body);
+  else if (sl.type === 5) renderExciterEditor(sl, body);
+  else if (sl.type === 2) renderGainEditor(sl, body);
+  else if (sl.type === 3) renderCrossfeedEditor(sl, body);
+  else if (sl.type === 6) renderLoudnessEditor(sl, body);
+
+  requestAnimationFrame(drawActiveVisualizer);
+}
+
+function sBox(title, val, min, max, step, unit, onChgJs, dec = 1) {
+  const id = 'sb_' + Math.random().toString(36).slice(2, 8);
+  return `<div class="p-item">
+    <div class="p-lbl"><span>${title}</span><b id="${id}" class="num">${Number(val).toFixed(dec)} ${unit}</b></div>
+    <input type="range" min="${min}" max="${max}" step="${step}" value="${val}"
+      oninput="document.getElementById('${id}').textContent=Number(this.value).toFixed(${dec})+' ${unit}';${onChgJs}" />
+  </div>`;
+}
+
+/* --- 9. Multiband / Full-Band DRC Editor + Transfer Curve Canvas --- */
+function renderDrcEditor(sl, body) {
+  const p = sl.p;
+  if (!p.bands || p.bands.length < 3) {
+    Object.assign(p, makeDefaultSlot(9, sl.uid).p);
+  }
+  const bi = p.mode === 0 ? 0 : Math.min(p.active_band || 0, p.mode);
+  p.active_band = bi;
+  const bd = p.bands[bi];
+
+  const bandTabs = p.mode === 0
+    ? `<button class="active">${t('drc_full')}</button>`
+    : (p.mode === 1
+      ? `<button class="${bi===0?'active':''}" onclick="setDrcField('active_band',0);renderInspector()">${t('drc_low')}</button>
+         <button class="${bi===1?'active':''}" onclick="setDrcField('active_band',1);renderInspector()">${t('drc_high')}</button>`
+      : `<button class="${bi===0?'active':''}" onclick="setDrcField('active_band',0);renderInspector()">${t('drc_low')}</button>
+         <button class="${bi===1?'active':''}" onclick="setDrcField('active_band',1);renderInspector()">${t('drc_mid')}</button>
+         <button class="${bi===2?'active':''}" onclick="setDrcField('active_band',2);renderInspector()">${t('drc_high')}</button>`);
+
+  body.innerHTML = `<div class="viz-split">
+    <div>
+      <div class="drc-canvas-row">
+        <div class="canvas-box" style="flex:1;height:290px"><canvas id="vizCanvas"></canvas></div>
+        <div class="gr-meter-col num">
+          <span style="font-size:11px;color:var(--text-sec)">GR</span>
+          <div class="gr-vtrack"><div id="liveGrFill" class="gr-vfill"></div></div>
+          <span id="liveGrTxt" class="gr-vtxt">0.0</span>
+        </div>
+      </div>
+      <div class="row" style="margin-top:10px;gap:12px">
+        <span style="font-size:12px;color:var(--text-sec)">${t('drc_mode')}:</span>
+        <div class="seg-flat">
+          <button class="${p.mode===0?'active':''}" onclick="setDrcField('mode',0);renderInspector()">${t('drc_full')}</button>
+          <button class="${p.mode===1?'active':''}" onclick="setDrcField('mode',1);renderInspector()">${t('drc_2b')}</button>
+          <button class="${p.mode===2?'active':''}" onclick="setDrcField('mode',2);renderInspector()">${t('drc_3b')}</button>
+        </div>
+      </div>
+      ${p.mode > 0 ? `<div class="param-list" style="margin-top:10px">
+        <div class="p-item" style="grid-column:1/-1">
+          <div class="p-lbl"><span>${t('drc_order')}</span></div>
+          <div class="seg-flat">
+            <button class="${p.xover_order===0?'active':''}" onclick="setDrcField('xover_order',0);renderInspector()">${t('drc_bw')}</button>
+            <button class="${p.xover_order===1?'active':''}" onclick="setDrcField('xover_order',1);renderInspector()">${t('drc_lr')}</button>
+          </div>
+        </div>
+        ${sBox('Crossover Freq 1', p.xover_f1_hz, 60, 1800, 10, 'Hz', "setDrcField('xover_f1_hz',+this.value)", 0)}
+        ${p.xover_order===0 ? sBox('Q (LP / Xover 1)', p.xover_q1, 0.5, 1.5, 0.01, '', "setDrcField('xover_q1',+this.value)", 2) : ''}
+        ${p.mode===2 ? sBox('Crossover Freq 2', p.xover_f2_hz, 800, 10000, 50, 'Hz', "setDrcField('xover_f2_hz',+this.value)", 0) : ''}
+        ${(p.mode===2 && p.xover_order===0) ? sBox('Q (HP / Xover 2)', p.xover_q2, 0.5, 1.5, 0.01, '', "setDrcField('xover_q2',+this.value)", 2) : ''}
+      </div>` : ''}
+    </div>
+
+    <div>
+      <div class="row-between" style="margin-bottom:10px">
+        <div class="seg-flat">${bandTabs}</div>
+        <label class="toggle"><input type="checkbox" ${bd.enabled?'checked':''} onchange="setDrcBand('enabled',this.checked)" /><span class="toggle-track"></span>Band ON</label>
+      </div>
+      <div class="param-list">
+        ${sBox('Pregain', bd.pregain_db, -18, 18, 0.5, 'dB', "setDrcBand('pregain_db',+this.value)", 1)}
+        ${sBox('Threshold', bd.thresh_db, -60, 0, 0.5, 'dB', "setDrcBand('thresh_db',+this.value)", 1)}
+        ${sBox('Ratio', bd.ratio, 1, 100, 0.5, ':1', "setDrcBand('ratio',+this.value)", 1)}
+        ${sBox('Knee', bd.knee_db, 0, 12, 0.5, 'dB', "setDrcBand('knee_db',+this.value)", 1)}
+        ${sBox('Attack', bd.attack_ms, 0.5, 200, 0.5, 'ms', "setDrcBand('attack_ms',+this.value)", 1)}
+        ${sBox('Release', bd.release_ms, 10, 1500, 10, 'ms', "setDrcBand('release_ms',+this.value)", 0)}
+        ${sBox('Makeup', bd.makeup_db, 0, 18, 0.5, 'dB', "setDrcBand('makeup_db',+this.value)", 1)}
+      </div>
+    </div>
+  </div>`;
+}
+function setDrcField(k, v) { STATE.dsp.slots[STATE.selSlotIdx].p[k] = v; drawActiveVisualizer(); scheduleDspSync(true); }
+function setDrcBand(k, v) {
+  const p = STATE.dsp.slots[STATE.selSlotIdx].p;
+  p.bands[p.active_band || 0][k] = v;
+  drawActiveVisualizer(); scheduleDspSync(true);
+}
+
+/* --- 7. Compressor Editor --- */
+function renderCompEditor(sl, body) {
+  const p = sl.p;
+  body.innerHTML = `<div class="viz-split">
+    <div class="drc-canvas-row">
+      <div class="canvas-box" style="flex:1;height:260px"><canvas id="vizCanvas"></canvas></div>
+      <div class="gr-meter-col num"><span style="font-size:11px;color:var(--text-sec)">GR</span><div class="gr-vtrack"><div id="liveGrFill" class="gr-vfill"></div></div><span id="liveGrTxt" class="gr-vtxt">0.0</span></div>
+    </div>
+    <div>
+      <div class="row" style="margin-bottom:10px">
+        <button class="btn btn-sm" onclick="Object.assign(STATE.dsp.slots[STATE.selSlotIdx].p,{thresh_db:-24,ratio:4,attack_ms:10,release_ms:180,makeup_db:5,knee_db:8});renderInspector();scheduleDspSync(true)">Night Mode</button>
+        <button class="btn btn-sm" onclick="Object.assign(STATE.dsp.slots[STATE.selSlotIdx].p,{thresh_db:-16,ratio:2.2,attack_ms:18,release_ms:120,makeup_db:2,knee_db:6});renderInspector();scheduleDspSync(true)">Vocal Smooth</button>
+      </div>
+      <div class="param-list">
+        ${sBox('Threshold', p.thresh_db, -40, 0, 0.5, 'dB', "setSlotP('thresh_db',+this.value)", 1)}
+        ${sBox('Ratio', p.ratio, 1, 12, 0.2, ':1', "setSlotP('ratio',+this.value)", 1)}
+        ${sBox('Knee', p.knee_db, 0, 12, 0.5, 'dB', "setSlotP('knee_db',+this.value)", 1)}
+        ${sBox('Attack', p.attack_ms, 1, 100, 1, 'ms', "setSlotP('attack_ms',+this.value)", 0)}
+        ${sBox('Release', p.release_ms, 20, 500, 5, 'ms', "setSlotP('release_ms',+this.value)", 0)}
+        ${sBox('Makeup', p.makeup_db, 0, 18, 0.5, 'dB', "setSlotP('makeup_db',+this.value)", 1)}
+      </div>
+    </div>
+  </div>`;
+}
+
+/* --- 8. Limiter Editor --- */
+function renderLimEditor(sl, body) {
+  const p = sl.p;
+  body.innerHTML = `<div class="viz-split">
+    <div class="drc-canvas-row">
+      <div class="canvas-box" style="flex:1;height:250px"><canvas id="vizCanvas"></canvas></div>
+      <div class="gr-meter-col num"><span style="font-size:11px;color:var(--text-sec)">GR</span><div class="gr-vtrack"><div id="liveGrFill" class="gr-vfill lim"></div></div><span id="liveGrTxt" class="gr-vtxt">0.0</span></div>
+    </div>
+    <div class="param-list">
+      ${sBox('Ceiling', p.ceil_db, -6, 0, 0.1, 'dB', "setSlotP('ceil_db',+this.value)", 1)}
+      ${sBox('Release', p.release_ms, 10, 300, 5, 'ms', "setSlotP('release_ms',+this.value)", 0)}
+      <div class="p-item"><div class="p-lbl"><span>Soft Clip Safety</span></div>
+        <label class="toggle"><input type="checkbox" ${p.soft_mode?'checked':''} onchange="setSlotP('soft_mode',this.checked)" /><span class="toggle-track"></span>Soft Knee</label>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* --- 4. Virtual Bass + HPF Editor --- */
+function renderVbassEditor(sl, body) {
+  const p = sl.p;
+  body.innerHTML = `<div class="viz-split">
+    <div class="canvas-box"><canvas id="vizCanvas"></canvas></div>
+    <div class="param-list">
+      ${sBox('Cutoff', p.cutoff_hz, 40, 180, 2, 'Hz', "setSlotP('cutoff_hz',+this.value)", 0)}
+      ${sBox('Harmonic Drive', p.drive, 0, 2, 0.05, '', "setSlotP('drive',+this.value)", 2)}
+      ${sBox('Mix', p.mix * 100, 0, 100, 1, '%', "setSlotP('mix',+this.value*0.01)", 0)}
+      ${sBox('Subsonic HPF (0=Off)', p.subsonic_hz, 0, 60, 1, 'Hz', "setSlotP('subsonic_hz',+this.value)", 0)}
+    </div>
+  </div>`;
+}
+
+/* --- 5. Exciter Editor --- */
+function renderExciterEditor(sl, body) {
+  const p = sl.p;
+  body.innerHTML = `<div class="viz-split">
+    <div class="canvas-box"><canvas id="vizCanvas"></canvas></div>
+    <div>
+      <div class="seg-flat" style="margin-bottom:12px">
+        <button class="${p.mode===0?'active':''}" onclick="setSlotP('mode',0);renderInspector()">Tube (Even)</button>
+        <button class="${p.mode===1?'active':''}" onclick="setSlotP('mode',1);renderInspector()">Tape (Odd)</button>
+        <button class="${p.mode===2?'active':''}" onclick="setSlotP('mode',2);renderInspector()">Air (Bright)</button>
+      </div>
+      <div class="param-list">
+        ${sBox('Start Freq', p.freq_hz, 1500, 12000, 100, 'Hz', "setSlotP('freq_hz',+this.value)", 0)}
+        ${sBox('Drive', p.drive, 0, 2, 0.05, '', "setSlotP('drive',+this.value)", 2)}
+        ${sBox('Mix', p.mix * 100, 0, 100, 1, '%', "setSlotP('mix',+this.value*0.01)", 0)}
+      </div>
+    </div>
+  </div>`;
+}
+
+/* --- 2. Gain / M-S Width Editor --- */
+function renderGainEditor(sl, body) {
+  const p = sl.p;
+  body.innerHTML = `<div class="viz-split">
+    <div class="canvas-box"><canvas id="vizCanvas"></canvas></div>
+    <div class="param-list">
+      ${sBox('Gain', p.gain_db, -24, 12, 0.5, 'dB', "setSlotP('gain_db',+this.value)", 1)}
+      ${sBox('Balance', p.balance * 100, -100, 100, 1, '%', "setSlotP('balance',+this.value*0.01)", 0)}
+      ${sBox('M/S Width', p.width * 100, 0, 200, 2, '%', "setSlotP('width',+this.value*0.01)", 0)}
+      <div class="p-item"><div class="p-lbl"><span>Polarity / Mono</span></div>
+        <div class="row" style="gap:10px">
+          <label class="toggle"><input type="checkbox" ${p.mono_fold?'checked':''} onchange="setSlotP('mono_fold',this.checked)" /><span class="toggle-track"></span>Mono</label>
+          <label class="toggle"><input type="checkbox" ${p.invert_l?'checked':''} onchange="setSlotP('invert_l',this.checked)" /><span class="toggle-track"></span>ØL</label>
+          <label class="toggle"><input type="checkbox" ${p.invert_r?'checked':''} onchange="setSlotP('invert_r',this.checked)" /><span class="toggle-track"></span>ØR</label>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* --- 3. BS2B Crossfeed Editor --- */
+function renderCrossfeedEditor(sl, body) {
+  const p = sl.p;
+  body.innerHTML = `<div class="viz-split">
+    <div class="canvas-box"><canvas id="vizCanvas"></canvas></div>
+    <div>
+      <div class="row" style="margin-bottom:12px">
+        <button class="btn btn-sm" onclick="Object.assign(STATE.dsp.slots[STATE.selSlotIdx].p,{preset:1,cutoff_hz:700,feed_db:4.5});renderInspector();scheduleDspSync(true)">Default</button>
+        <button class="btn btn-sm" onclick="Object.assign(STATE.dsp.slots[STATE.selSlotIdx].p,{preset:2,cutoff_hz:700,feed_db:6.0});renderInspector();scheduleDspSync(true)">CMoy</button>
+        <button class="btn btn-sm" onclick="Object.assign(STATE.dsp.slots[STATE.selSlotIdx].p,{preset:3,cutoff_hz:650,feed_db:9.5});renderInspector();scheduleDspSync(true)">Jan Meier</button>
+      </div>
+      <div class="param-list">
+        ${sBox('Cutoff', p.cutoff_hz, 500, 1000, 10, 'Hz', "setSlotP('cutoff_hz',+this.value)", 0)}
+        ${sBox('Feed Level', p.feed_db, 1.0, 9.5, 0.1, 'dB', "setSlotP('feed_db',+this.value)", 1)}
+      </div>
+    </div>
+  </div>`;
+}
+
+/* --- 6. Auto Loudness Editor --- */
+function renderLoudnessEditor(sl, body) {
+  const p = sl.p;
+  body.innerHTML = `<div class="viz-split">
+    <div class="canvas-box"><canvas id="vizCanvas"></canvas></div>
+    <div class="param-list">
+      ${sBox('Strength', p.strength * 100, 0, 100, 2, '%', "setSlotP('strength',+this.value*0.01)", 0)}
+      ${sBox('Ref Volume', p.ref_db, -40, 0, 1, 'dB', "setSlotP('ref_db',+this.value)", 0)}
+      ${sBox('Max Bass', p.bass_max_db, 0, 12, 0.5, 'dB', "setSlotP('bass_max_db',+this.value)", 1)}
+      ${sBox('Max Treble', p.treb_max_db, 0, 8, 0.5, 'dB', "setSlotP('treb_max_db',+this.value)", 1)}
+    </div>
+  </div>`;
+}
+
+function setSlotP(k, v) { STATE.dsp.slots[STATE.selSlotIdx].p[k] = v; drawActiveVisualizer(); scheduleDspSync(true); }
+
+/* --- 1. 10-Band PEQ Editor --- */
+function renderPeqEditor(sl, body) {
+  body.innerHTML = `
+    <div class="row-between" style="margin-bottom:10px">
+      <div class="row">
+        <button class="btn btn-sm" onclick="applyPeqPreset('flat')">Flat</button>
+        <button class="btn btn-sm" onclick="applyPeqPreset('harman')">Harman</button>
+        <button class="btn btn-sm" onclick="applyPeqPreset('bass')">Bass+</button>
+        <button class="btn btn-sm" onclick="applyPeqPreset('vocal')">Vocal</button>
+        <button class="btn btn-sm" onclick="applyPeqPreset('vshape')">V-Shape</button>
+        <button class="btn btn-sm btn-soft" onclick="openAutoEqModal()">AutoEQ</button>
+      </div>
+      <span style="font-size:12px;color:var(--text-sec)">Drag · Wheel Q · Right-click Bypass</span>
+    </div>
+    <div class="canvas-box" style="height:260px"><canvas id="vizCanvas" style="cursor:crosshair"></canvas></div>
+    <table class="band-tbl num">
+      <thead><tr><th>#</th><th>On</th><th>Filter</th><th>Freq (Hz)</th><th>Gain (dB)</th><th>Q</th></tr></thead>
+      <tbody id="peqRows"></tbody>
+    </table>`;
+  renderPeqRows(sl);
+  bindPeqEvents();
+}
+function renderPeqRows(sl) {
+  const tb = document.getElementById('peqRows'); if (!tb) return;
+  tb.innerHTML = sl.p.bands.map((b, i) => `
+    <tr style="${i===STATE.selBandIdx?'background:var(--accent-soft)':''}" onclick="STATE.selBandIdx=${i};drawActiveVisualizer()">
+      <td><b>${i+1}</b></td>
+      <td><input type="checkbox" ${b.enabled?'checked':''} onchange="updBand(${i},'enabled',this.checked)" /></td>
+      <td><select onchange="updBand(${i},'type',+this.value)">${BQ_TYPES.map((nm,ti)=>`<option value="${ti}" ${b.type===ti?'selected':''}>${nm}</option>`).join('')}</select></td>
+      <td><input type="number" min="20" max="20000" value="${Math.round(b.freq_hz)}" style="width:78px" onchange="updBand(${i},'freq_hz',+this.value)" /></td>
+      <td><input type="number" min="-18" max="18" step="0.5" value="${Number(b.gain_db).toFixed(1)}" style="width:68px" onchange="updBand(${i},'gain_db',+this.value)" /></td>
+      <td><input type="number" min="0.2" max="16" step="0.1" value="${Number(b.q).toFixed(2)}" style="width:64px" onchange="updBand(${i},'q',+this.value)" /></td>
+    </tr>`).join('');
+}
+function updBand(i, k, v) {
+  const b = STATE.dsp.slots[STATE.selSlotIdx].p.bands[i];
+  if (k==='freq_hz') v = Math.max(20, Math.min(20000, v||1000));
+  if (k==='gain_db') v = Math.max(-18, Math.min(18, v||0));
+  if (k==='q') v = Math.max(0.2, Math.min(16, v||1));
+  b[k] = v; drawActiveVisualizer(); scheduleDspSync(true);
+}
+function applyPeqPreset(name) {
+  const f = [31,62,125,250,500,1000,2000,4000,8000,16000];
+  const pr = { flat:[0,0,0,0,0,0,0,0,0,0], harman:[3.5,4,2,0,-0.5,0,1.5,2.5,1.5,0.5], bass:[5.5,6,4,1.5,0,0,0.5,1,1,0.5], vocal:[-1.5,-1,-0.5,0.5,2,3,3.5,2,0.5,0], vshape:[4.5,4,2,-1.5,-2.5,-1.5,1,3,4,3.5] };
+  const g = pr[name] || pr.flat;
+  const sl = STATE.dsp.slots[STATE.selSlotIdx];
+  sl.p.bands = f.map((hz, i) => ({ enabled:true, type:i===0?1:(i===9?2:0), freq_hz:hz, gain_db:g[i], q:(i===0||i===9)?0.707:1.414 }));
+  renderPeqRows(sl); drawActiveVisualizer(); scheduleDspSync(name !== 'flat');
+}
+
+/* ==================== Unified Vector Visualizers (Canvas) ==================== */
+function getThemeColor(v) { return getComputedStyle(document.body).getPropertyValue(v).trim() || '#2D9D78'; }
+function setupCanvas(cv) {
+  const dpr = window.devicePixelRatio || 1;
+  const r = cv.getBoundingClientRect();
+  const w = Math.max(260, r.width), h = Math.max(180, r.height);
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const ctx = cv.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, w, h);
+  return { ctx, w, h };
+}
+
+function rbjCoeffs(type, fs, f0, gainDb, Q) {
+  f0 = Math.max(15, Math.min(fs*0.45, f0)); Q = Math.max(0.15, Math.min(20, Q));
+  const A = Math.pow(10, gainDb/40), w0 = 2*Math.PI*f0/fs, cw = Math.cos(w0), sw = Math.sin(w0), alpha = sw/(2*Q);
+  let b0=1,b1=0,b2=0,a0=1,a1=0,a2=0;
+  if (type===0){b0=1+alpha*A;b1=-2*cw;b2=1-alpha*A;a0=1+alpha/A;a1=-2*cw;a2=1-alpha/A;}
+  else if(type===1){const s=2*Math.sqrt(A)*alpha;b0=A*((A+1)-(A-1)*cw+s);b1=2*A*((A-1)-(A+1)*cw);b2=A*((A+1)-(A-1)*cw-s);a0=(A+1)+(A-1)*cw+s;a1=-2*((A-1)+(A+1)*cw);a2=(A+1)+(A-1)*cw-s;}
+  else if(type===2){const s=2*Math.sqrt(A)*alpha;b0=A*((A+1)+(A-1)*cw+s);b1=-2*A*((A-1)+(A+1)*cw);b2=A*((A+1)+(A-1)*cw-s);a0=(A+1)-(A-1)*cw+s;a1=2*((A-1)-(A+1)*cw);a2=(A+1)-(A-1)*cw-s;}
+  else if(type===3){b0=(1-cw)/2;b1=1-cw;b2=(1-cw)/2;a0=1+alpha;a1=-2*cw;a2=1-alpha;}
+  else if(type===4){b0=(1+cw)/2;b1=-(1+cw);b2=(1+cw)/2;a0=1+alpha;a1=-2*cw;a2=1-alpha;}
+  else if(type===5){b0=alpha;b1=0;b2=-alpha;a0=1+alpha;a1=-2*cw;a2=1-alpha;}
+  else if(type===6){b0=1;b1=-2*cw;b2=1;a0=1+alpha;a1=-2*cw;a2=1-alpha;}
+  else{b0=1-alpha;b1=-2*cw;b2=1+alpha;a0=1+alpha;a1=-2*cw;a2=1-alpha;}
+  return [b0/a0,b1/a0,b2/a0,a1/a0,a2/a0];
+}
+function bqMagDb(c, f, fs) {
+  const w=2*Math.PI*f/fs, c1=Math.cos(w),s1=Math.sin(w),c2=Math.cos(2*w),s2=Math.sin(2*w);
+  const nr=c[0]+c[1]*c1+c[2]*c2, ni=-(c[1]*s1+c[2]*s2), dr=1+c[3]*c1+c[4]*c2, di=-(c[3]*s1+c[4]*s2);
+  return 10*Math.log10(Math.max(1e-12,(nr*nr+ni*ni)/Math.max(1e-18,dr*dr+di*di)));
+}
+
+function drawActiveVisualizer() {
+  const cv = document.getElementById('vizCanvas');
+  if (!cv || !STATE.dsp) return;
+  const sl = STATE.dsp.slots[STATE.selSlotIdx];
+  if (!sl) return;
+  if (sl.type === 1) drawPeqViz(cv, sl);
+  else if (sl.type === 9) {
+    const bd = sl.p.bands[sl.p.active_band || 0];
+    drawTransferCurve(cv, bd.pregain_db, bd.thresh_db, bd.ratio, bd.knee_db, bd.makeup_db, false);
+  }
+  else if (sl.type === 7) drawTransferCurve(cv, 0, sl.p.thresh_db, sl.p.ratio, sl.p.knee_db, sl.p.makeup_db, false);
+  else if (sl.type === 8) drawTransferCurve(cv, 0, sl.p.ceil_db, 100, sl.p.soft_mode ? 2 : 0, 0, true);
+  else if (sl.type === 4) drawVbassViz(cv, sl.p);
+  else if (sl.type === 5) drawExciterViz(cv, sl.p);
+  else if (sl.type === 2) drawGainMsViz(cv, sl.p);
+  else if (sl.type === 3) drawCrossfeedViz(cv, sl.p);
+  else if (sl.type === 6) drawLoudnessViz(cv, sl.p);
+}
+
+function drawDynamicCurveOverlay() {
+  const sl = STATE.dsp?.slots?.[STATE.selSlotIdx];
+  if (sl && (sl.type === 9 || sl.type === 7 || sl.type === 8)) drawActiveVisualizer();
+}
+
+/* 1. Transfer Curve Visualizer (DRC / Compressor / Limiter) */
+function drawTransferCurve(cv, preDb, threshDb, ratio, kneeDb, makeupDb, isLim) {
+  const { ctx, w, h } = setupCanvas(cv);
+  const accent = getThemeColor('--accent');
+  const pad = { l: 44, r: 16, t: 16, b: 30 };
+  const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+  const minDb = isLim ? -24 : -72, maxDb = 0;
+  const xOf = db => pad.l + pw * ((db - minDb) / (maxDb - minDb));
+  const yOf = db => pad.t + ph * (1 - (db - minDb) / (maxDb - minDb));
+
+  // Grid
+  ctx.font = '11px Segoe UI'; ctx.fillStyle = '#8A949E';
+  const step = isLim ? 4 : 12;
+  for (let d = minDb; d <= maxDb; d += step) {
+    const x = Math.round(xOf(d)) + 0.5, y = Math.round(yOf(d)) + 0.5;
+    ctx.strokeStyle = '#F0F3F5'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, h - pad.b); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+    ctx.fillText(d + '', x - 10, h - 10);
+    ctx.fillText(d + '', 8, y + 4);
+  }
+  ctx.fillText('Input (dB)', pad.l + pw/2 - 24, h - 2);
+
+  // 1:1 Reference Line
+  ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = '#C4CDD5'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(xOf(minDb), yOf(minDb)); ctx.lineTo(xOf(maxDb), yOf(maxDb)); ctx.stroke();
+  ctx.restore();
+
+  // Threshold vertical marker
+  const tx = xOf(Math.max(minDb, Math.min(0, threshDb)));
+  ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = '#E06C75'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(tx, pad.t); ctx.lineTo(tx, h - pad.b); ctx.stroke();
+  ctx.restore();
+
+  // Compute Output(inDb)
+  const calcOut = (inDb) => {
+    const x = inDb + preDb;
+    const slope = 1 - 1 / Math.max(1, ratio);
+    const over = x - threshDb, hkn = kneeDb * 0.5;
+    let gr = 0;
+    if (over > hkn) gr = -slope * over;
+    else if (kneeDb > 0.1 && over > -hkn) gr = -slope * (over + hkn) * (over + hkn) / (2 * kneeDb);
+    return Math.max(minDb, Math.min(0, x + gr + makeupDb));
+  };
+
+  // Transfer Curve
+  ctx.beginPath();
+  for (let i = 0; i <= 140; i++) {
+    const inDb = minDb + (maxDb - minDb) * i / 140;
+    const outDb = calcOut(inDb);
+    const x = xOf(inDb), y = yOf(outDb);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = accent; ctx.lineWidth = 2.4; ctx.stroke();
+
+  // Live Operating Point Dot
+  if (STATE.telem) {
+    const pin = Math.max(STATE.telem.peak_in_l, STATE.telem.peak_in_r);
+    if (pin > minDb) {
+      const clampedIn = Math.max(minDb, Math.min(0, pin));
+      const outDb = calcOut(clampedIn);
+      ctx.beginPath(); ctx.arc(xOf(clampedIn), yOf(outDb), 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      ctx.strokeStyle = accent; ctx.lineWidth = 2.4; ctx.stroke();
+    }
+  }
+  // Legend
+  ctx.fillStyle = '#68737D'; ctx.font = '11.5px Segoe UI';
+  ctx.fillText(`Thresh ${threshDb.toFixed(1)} dB · Ratio ${ratio.toFixed(1)}:1`, pad.l + 8, pad.t + 16);
+}
+
+/* 2. Virtual Bass + HPF Visualizer */
+function drawVbassViz(cv, p) {
+  const { ctx, w, h } = setupCanvas(cv);
+  const accent = getThemeColor('--accent');
+  const midX = w * 0.54;
+  // Left half: HPF Cutoff Slope (10..250 Hz)
+  ctx.fillStyle = '#68737D'; ctx.font = '11.5px Segoe UI';
+  ctx.fillText(`Subsonic HPF (${p.subsonic_hz > 5 ? p.subsonic_hz+' Hz' : 'Off'}) & Bass Band`, 14, 20);
+  const pl = 28, pr = midX - 16, pt = 34, pb = h - 26;
+  ctx.strokeStyle = '#EDF1F4'; ctx.lineWidth = 1;
+  ctx.strokeRect(pl, pt, pr - pl, pb - pt);
+  const cHpf = p.subsonic_hz >= 15 ? rbjCoeffs(4, 48000, p.subsonic_hz, 0, 0.707) : null;
+  ctx.beginPath();
+  for (let i = 0; i <= 80; i++) {
+    const f = 12 * Math.pow(250 / 12, i / 80);
+    const db = cHpf ? Math.max(-24, bqMagDb(cHpf, f, 48000)) : 0;
+    const x = pl + (pr - pl) * i / 80, y = pt + (pb - pt) * (1 - (db + 24) / 28);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = accent; ctx.lineWidth = 2.2; ctx.stroke();
+  // Cutoff marker
+  const cx = pl + (pr - pl) * (Math.log10(p.cutoff_hz / 12) / Math.log10(250 / 12));
+  ctx.save(); ctx.setLineDash([3,3]); ctx.strokeStyle = '#EA580C';
+  ctx.beginPath(); ctx.moveTo(cx, pt); ctx.lineTo(cx, pb); ctx.stroke(); ctx.restore();
+  ctx.fillStyle = '#8A949E'; ctx.fillText('12Hz', pl, h - 8); ctx.fillText(p.cutoff_hz+'Hz', cx-14, h - 8);
+
+  // Right half: 2nd / 3rd / 4th Harmonic Amplitude Bars
+  ctx.fillStyle = '#68737D'; ctx.fillText('Generated Harmonics', midX + 10, 20);
+  const h2 = Math.min(1, p.drive * p.mix * 0.75);
+  const h3 = Math.min(1, p.drive * p.mix * 0.55);
+  const h4 = Math.min(1, p.drive * p.mix * 0.30);
+  const bars = [{l:'f0',v:0.85,c:'#CBD5E1'},{l:'2f',v:h2,c:accent},{l:'3f',v:h3,c:'#EA580C'},{l:'4f',v:h4,c:'#F59E0B'}];
+  const bw = 26, gap = 16, base = pb, maxH = pb - pt - 12;
+  bars.forEach((b, i) => {
+    const x = midX + 18 + i * (bw + gap);
+    const bh = Math.max(4, b.v * maxH);
+    ctx.fillStyle = b.c; ctx.fillRect(x, base - bh, bw, bh);
+    ctx.fillStyle = '#68737D'; ctx.fillText(b.l, x + 6, h - 8);
+  });
+}
+
+/* 3. Harmonic Exciter Visualizer */
+function drawExciterViz(cv, p) {
+  const { ctx, w, h } = setupCanvas(cv);
+  const accent = getThemeColor('--accent');
+  const midX = w * 0.52;
+  // Left: Nonlinear transfer shaping curve
+  ctx.fillStyle = '#68737D'; ctx.font = '11.5px Segoe UI';
+  ctx.fillText('Waveshaper Transfer', 14, 20);
+  const pl = 22, pr = midX - 14, pt = 34, pb = h - 22;
+  const cx = (pl+pr)/2, cy = (pt+pb)/2;
+  ctx.strokeStyle = '#EEF1F4'; ctx.beginPath(); ctx.moveTo(pl, cy); ctx.lineTo(pr, cy); ctx.moveTo(cx, pt); ctx.lineTo(cx, pb); ctx.stroke();
+  const sat = x => x > 1.5 ? 1 : (x < -1.5 ? -1 : x * (1 - 0.148148*x*x));
+  const drv = 1 + p.drive * 2.4;
+  ctx.beginPath();
+  for (let i = 0; i <= 80; i++) {
+    const u = -1 + 2 * i / 80;
+    let yv = u;
+    if (p.mode === 0) yv = sat(u * drv + 0.25 * u * u * drv);
+    else if (p.mode === 1) yv = sat(u * drv);
+    else yv = sat(u * drv * 1.2 + 0.2 * Math.abs(u) * u);
+    const x = pl + (pr - pl) * i / 80, y = cy - Math.max(-1, Math.min(1, yv)) * (pb - pt) * 0.45;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = accent; ctx.lineWidth = 2.2; ctx.stroke();
+
+  // Right: Even vs Odd Harmonic Spectrum
+  ctx.fillStyle = '#68737D'; ctx.fillText(`Harmonic Profile (> ${p.freq_hz} Hz)`, midX + 8, 20);
+  const mag = p.drive * p.mix;
+  const hs = p.mode === 0 ? [0.85, mag*0.85, mag*0.35, mag*0.45, mag*0.18]
+           : (p.mode === 1 ? [0.85, mag*0.12, mag*0.85, mag*0.08, mag*0.50]
+           : [0.85, mag*0.55, mag*0.65, mag*0.45, mag*0.40]);
+  const cols = ['#CBD5E1', accent, '#DB2777', accent, '#DB2777'];
+  const lbls = ['1st','2nd','3rd','4th','5th'];
+  hs.forEach((v, i) => {
+    const x = midX + 12 + i * 34, bh = Math.max(4, Math.min(1, v) * (pb - pt - 12));
+    ctx.fillStyle = cols[i]; ctx.fillRect(x, pb - bh, 22, bh);
+    ctx.fillStyle = '#68737D'; ctx.fillText(lbls[i], x + 2, h - 6);
+  });
+}
+
+/* 4. Gain / M-S Stereo Width Fan Diagram */
+function drawGainMsViz(cv, p) {
+  const { ctx, w, h } = setupCanvas(cv);
+  const accent = getThemeColor('--accent');
+  const cx = w / 2, cy = h - 32, R = Math.min(w * 0.40, h - 54);
+  // Semicircle reference
+  ctx.strokeStyle = '#E6ECF0'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(cx, cy, R, Math.PI, 0); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, R * 0.6, Math.PI, 0); ctx.stroke();
+  // Stereo spread fan angle
+  const effW = p.mono_fold ? 0.04 : Math.max(0.05, p.width);
+  const halfAng = Math.min(Math.PI * 0.48, effW * Math.PI * 0.24);
+  const balShift = p.balance * 0.25;
+  ctx.beginPath(); ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, R * 0.92, -Math.PI/2 - halfAng + balShift, -Math.PI/2 + halfAng + balShift);
+  ctx.closePath();
+  ctx.fillStyle = getThemeColor('--accent-soft'); ctx.fill();
+  ctx.strokeStyle = accent; ctx.lineWidth = 2.2; ctx.stroke();
+
+  ctx.fillStyle = '#68737D'; ctx.font = '12px Segoe UI'; ctx.textAlign = 'center';
+  ctx.fillText(`Width ${Math.round(effW*100)}% · Bal ${Math.round(p.balance*100)}% · Gain ${p.gain_db>=0?'+':''}${p.gain_db.toFixed(1)} dB`, cx, h - 10);
+  ctx.textAlign = 'left';
+}
+
+/* 5. BS2B Crossfeed Frequency Response */
+function drawCrossfeedViz(cv, p) {
+  const { ctx, w, h } = setupCanvas(cv);
+  const accent = getThemeColor('--accent');
+  const pl = 40, pr = w - 16, pt = 22, pb = h - 24;
+  ctx.strokeStyle = '#F0F3F5';
+  for (let i = 0; i <= 4; i++) { const y = pt + (pb-pt)*i/4; ctx.beginPath(); ctx.moveTo(pl,y); ctx.lineTo(pr,y); ctx.stroke(); }
+  const feedLin = Math.pow(10, -p.feed_db / 20), norm = 1 / (1 + feedLin);
+  // Direct (L->L) and Cross (R->L) curves
+  const drawC = (isCross, color) => {
+    ctx.beginPath();
+    for (let i = 0; i <= 100; i++) {
+      const f = 20 * Math.pow(1000, i / 100);
+      const lp = 1 / Math.sqrt(1 + Math.pow(f / p.cutoff_hz, 2));
+      const mag = isCross ? (feedLin * norm * lp) : ((1 - lp) + norm * lp);
+      const db = Math.max(-24, 20 * Math.log10(Math.max(1e-4, mag)));
+      const x = pl + (pr - pl) * i / 100, y = pt + (pb - pt) * (-db / 24);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = color; ctx.lineWidth = 2.2; ctx.stroke();
+  };
+  drawC(false, accent);
+  drawC(true, '#7C3AED');
+  ctx.fillStyle = accent; ctx.font = '11.5px Segoe UI'; ctx.fillText('Direct (L→L)', pl + 8, pt + 14);
+  ctx.fillStyle = '#7C3AED'; ctx.fillText(`Crossfeed (R→L · fc=${p.cutoff_hz}Hz, -${p.feed_db.toFixed(1)}dB)`, pl + 100, pt + 14);
+}
+
+/* 6. Auto-Loudness Fletcher-Munson Curve */
+function drawLoudnessViz(cv, p) {
+  const { ctx, w, h } = setupCanvas(cv);
+  const accent = getThemeColor('--accent');
+  const pl = 40, pr = w - 16, pt = 18, pb = h - 24;
+  const qf = Math.max(0, Math.min(1, -p.ref_db / 36));
+  const sc = p.strength * (0.25 + 0.75 * qf);
+  const bg = p.bass_max_db * sc, tg = p.treb_max_db * sc;
+  const cL = bg >= 0.1 ? rbjCoeffs(1, 48000, 95, bg, 0.65) : null;
+  const cH = tg >= 0.1 ? rbjCoeffs(2, 48000, 9500, tg, 0.65) : null;
+
+  ctx.strokeStyle = '#F0F3F5'; ctx.lineWidth = 1;
+  [0, 4, 8, 12].forEach(db => {
+    const y = pb - (pb - pt) * (db / 14);
+    ctx.beginPath(); ctx.moveTo(pl, y); ctx.lineTo(pr, y); ctx.stroke();
+    ctx.fillStyle = '#8A949E'; ctx.font = '11px Segoe UI'; ctx.fillText('+'+db, 8, y + 4);
+  });
+  ctx.beginPath();
+  for (let i = 0; i <= 120; i++) {
+    const f = 20 * Math.pow(1000, i / 120);
+    const db = (cL ? bqMagDb(cL, f, 48000) : 0) + (cH ? bqMagDb(cH, f, 48000) : 0);
+    const x = pl + (pr - pl) * i / 120, y = pb - (pb - pt) * (Math.max(0, Math.min(14, db)) / 14);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = accent; ctx.lineWidth = 2.4; ctx.stroke();
+  ctx.fillStyle = '#68737D'; ctx.fillText(`Active Contour: Bass +${bg.toFixed(1)} dB · Treble +${tg.toFixed(1)} dB @ Ref ${p.ref_db} dB`, pl + 8, pt + 12);
+}
+
+/* 7. 10-Band PEQ Interactive Bode Plot */
+const EQ_PAD = { l: 42, r: 16, t: 14, b: 24 };
+const eqFX = (f, w) => EQ_PAD.l + (w - EQ_PAD.l - EQ_PAD.r) * (Math.log10(f/20)/3);
+const eqXF = (x, w) => 20 * Math.pow(1000, Math.max(0, Math.min(1, (x - EQ_PAD.l)/(w - EQ_PAD.l - EQ_PAD.r))));
+const eqDY = (db, h) => EQ_PAD.t + (h - EQ_PAD.t - EQ_PAD.b) * (1 - (db + 18)/36);
+const eqYD = (y, h) => Math.max(-18, Math.min(18, Math.round((18 - 36*((y - EQ_PAD.t)/(h - EQ_PAD.t - EQ_PAD.b)))*2)/2));
+
+function drawPeqViz(cv, sl) {
+  const { ctx, w, h } = setupCanvas(cv);
+  const accent = getThemeColor('--accent');
+  const fs = STATE.dsp.sample_rate_hz || 48000;
+  ctx.font = '11px Segoe UI'; ctx.fillStyle = '#8A949E';
+  for (let db = -18; db <= 18; db += 6) {
+    const y = Math.round(eqDY(db, h)) + 0.5;
+    ctx.strokeStyle = db === 0 ? '#CBD5E1' : '#F1F4F6';
+    ctx.beginPath(); ctx.moveTo(EQ_PAD.l, y); ctx.lineTo(w - EQ_PAD.r, y); ctx.stroke();
+    ctx.fillText((db > 0 ? '+' : '') + db, 8, y + 3.5);
+  }
+  [20,50,100,200,500,1000,2000,5000,10000,20000].forEach(f => {
+    const x = Math.round(eqFX(f, w)) + 0.5;
+    ctx.strokeStyle = '#F1F4F6'; ctx.beginPath(); ctx.moveTo(x, EQ_PAD.t); ctx.lineTo(x, h - EQ_PAD.b); ctx.stroke();
+    ctx.fillText(f >= 1000 ? (f/1000)+'k' : String(f), x - 9, h - 6);
+  });
+
+  const myC = sl.p.bands.map(b => b.enabled ? rbjCoeffs(b.type, fs, b.freq_hz, b.gain_db, b.q) : null);
+  const allPeqs = STATE.dsp.slots.filter(s => s.type === 1 && s.enabled);
+  const allC = allPeqs.length > 1 ? allPeqs.flatMap(s => s.p.bands.filter(b=>b.enabled).map(b=>rbjCoeffs(b.type,fs,b.freq_hz,b.gain_db,b.q))) : [];
+  const steps = Math.max(160, Math.round(w - EQ_PAD.l - EQ_PAD.r));
+  const y0 = eqDY(0, h);
+
+  if (myC[STATE.selBandIdx]) {
+    ctx.beginPath(); ctx.moveTo(EQ_PAD.l, y0);
+    for (let i = 0; i <= steps; i++) {
+      const x = EQ_PAD.l + (w - EQ_PAD.l - EQ_PAD.r)*i/steps;
+      ctx.lineTo(x, eqDY(Math.max(-18, Math.min(18, bqMagDb(myC[STATE.selBandIdx], eqXF(x, w), fs))), h));
+    }
+    ctx.lineTo(w - EQ_PAD.r, y0); ctx.closePath();
+    ctx.fillStyle = getThemeColor('--accent-soft'); ctx.fill();
+  }
+
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i++) {
+    const x = EQ_PAD.l + (w - EQ_PAD.l - EQ_PAD.r)*i/steps, f = eqXF(x, w);
+    let sum = 0; for (const c of myC) if (c) sum += bqMagDb(c, f, fs);
+    const y = eqDY(Math.max(-18, Math.min(18, sum)), h);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = accent; ctx.lineWidth = 2.3; ctx.stroke();
+
+  if (allC.length) {
+    ctx.save(); ctx.setLineDash([5,4]); ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const x = EQ_PAD.l + (w - EQ_PAD.l - EQ_PAD.r)*i/steps, f = eqXF(x, w);
+      let sum = 0; for (const c of allC) sum += bqMagDb(c, f, fs);
+      const y = eqDY(Math.max(-18, Math.min(18, sum)), h);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = '#EA580C'; ctx.lineWidth = 1.7; ctx.stroke(); ctx.restore();
+  }
+
+  sl.p.bands.forEach((b, i) => {
+    const x = eqFX(b.freq_hz, w), y = eqDY(b.gain_db, h);
+    ctx.beginPath(); ctx.arc(x, y, i === STATE.selBandIdx ? 8 : 6.5, 0, Math.PI*2);
+    ctx.fillStyle = !b.enabled ? '#D5DCE2' : (i === STATE.selBandIdx ? accent : '#FFFFFF'); ctx.fill();
+    ctx.strokeStyle = !b.enabled ? '#A0AAB4' : accent; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = (i === STATE.selBandIdx && b.enabled) ? '#FFFFFF' : '#222629';
+    ctx.font = 'bold 10px Segoe UI'; ctx.textAlign = 'center'; ctx.fillText(String(i+1), x, y + 3.5); ctx.textAlign = 'left';
+  });
+}
+
+let _eqDrag = -1;
+function bindPeqEvents() {
+  const cv = document.getElementById('vizCanvas'); if (!cv) return;
+  const hit = (mx, my, w, h) => {
+    const sl = STATE.dsp.slots[STATE.selSlotIdx];
+    let best = -1, bd = 16;
+    sl.p.bands.forEach((b, i) => { const d = Math.hypot(eqFX(b.freq_hz, w)-mx, eqDY(b.gain_db, h)-my); if (d < bd) { bd = d; best = i; } });
+    return best;
+  };
+  cv.onmousedown = (e) => {
+    const r = cv.getBoundingClientRect(), hIdx = hit(e.clientX - r.left, e.clientY - r.top, r.width, r.height);
+    if (hIdx < 0) return;
+    STATE.selBandIdx = hIdx;
+    const sl = STATE.dsp.slots[STATE.selSlotIdx];
+    if (e.button === 2) { sl.p.bands[hIdx].enabled = !sl.p.bands[hIdx].enabled; renderPeqRows(sl); drawActiveVisualizer(); scheduleDspSync(true); return; }
+    _eqDrag = hIdx; renderPeqRows(sl); drawActiveVisualizer();
+  };
+  cv.onmousemove = (e) => {
+    if (_eqDrag < 0) return;
+    const r = cv.getBoundingClientRect(), b = STATE.dsp.slots[STATE.selSlotIdx].p.bands[_eqDrag];
+    b.freq_hz = Math.round(eqXF(e.clientX - r.left, r.width));
+    b.gain_db = eqYD(e.clientY - r.top, r.height);
+    drawActiveVisualizer(); scheduleDspSync(true);
+  };
+  window.onmouseup = () => { if (_eqDrag >= 0) { _eqDrag = -1; const sl = STATE.dsp?.slots?.[STATE.selSlotIdx]; if (sl?.type===1) renderPeqRows(sl); } };
+  cv.onwheel = (e) => {
+    e.preventDefault();
+    const sl = STATE.dsp.slots[STATE.selSlotIdx], b = sl.p.bands[STATE.selBandIdx];
+    b.q = Math.max(0.2, Math.min(16, +(b.q * (e.deltaY < 0 ? 1.12 : 0.89)).toFixed(2)));
+    renderPeqRows(sl); drawActiveVisualizer(); scheduleDspSync(true);
+  };
+  cv.oncontextmenu = (e) => e.preventDefault();
+}
+
+/* ==================== Import / Export / AutoEQ ==================== */
+async function exportDspJson() {
+  if (!STATE.dsp) return;
+  const res = await rpc('save_json_file', { name: `esp32s31_${STATE.mode}_dspv2.json`, content: JSON.stringify(STATE.dsp, null, 2) });
+  if (res.ok) toast('Exported JSON');
+}
+async function importDspJson() {
+  const res = await rpc('open_json_file');
+  if (!res.ok || !res.data?.content) return;
+  try {
+    const obj = JSON.parse(res.data.content);
+    if (!Array.isArray(obj.slots)) throw 0;
+    STATE.dsp = obj; STATE.selSlotIdx = 0; renderDspAll(); scheduleDspSync(false); toast('Imported JSON');
+  } catch { toast('Invalid JSON'); }
+}
+function openAutoEqModal() { document.getElementById('autoeqModal').classList.add('open'); }
+function closeAutoEqModal() { document.getElementById('autoeqModal').classList.remove('open'); }
+function applyAutoEqText() {
+  const txt = document.getElementById('autoeqText').value;
+  let sl = STATE.dsp?.slots?.[STATE.selSlotIdx];
+  if (!sl || sl.type !== 1) sl = STATE.dsp?.slots?.find(s => s.type === 1);
+  if (!sl) return closeAutoEqModal();
+  let bi = 0;
+  for (const ln of txt.split(/\r?\n/)) {
+    const pm = ln.match(/Preamp:\s*([+-]?[\d.]+)\s*dB/i);
+    if (pm) STATE.dsp.preamp_db = Math.max(-18, Math.min(12, parseFloat(pm[1])));
+    const fm = ln.match(/Filter\s+\d+:\s*(ON|OFF)\s+(PK|LSC|HSC|LP|HP)\s+Fc\s+([\d.]+)\s*Hz\s+Gain\s+([+-]?[\d.]+)\s*dB(?:\s+Q\s+([\d.]+))?/i);
+    if (fm && bi < 10) {
+      const m = { PK:0, LSC:1, HSC:2, LP:3, HP:4 };
+      sl.p.bands[bi++] = { enabled:fm[1].toUpperCase()==='ON', type:m[fm[2].toUpperCase()]??0, freq_hz:parseFloat(fm[3]), gain_db:parseFloat(fm[4]), q:parseFloat(fm[5]||'1.414') };
+    }
+  }
+  while (bi < 10) sl.p.bands[bi++] = { enabled:false, type:0, freq_hz:1000, gain_db:0, q:1.414 };
+  closeAutoEqModal(); renderDspAll(); scheduleDspSync(true); toast('AutoEQ applied');
+}
+
+/* ==================== Console & Advanced BLE ==================== */
+async function runCli(cmd) {
+  cmd = (cmd || '').trim(); if (!cmd) return;
+  document.getElementById('cliInput').value = cmd;
+  const el = document.getElementById('cliOut');
+  el.textContent = `> ${cmd}\n...`;
+  const res = await rpc('cli_exec', { text: cmd });
+  el.textContent = `> ${cmd}\n` + ((res.ok && res.data?.out) ? res.data.out : '(no output)');
+}
+function renderAdvBleList(list) {
+  const el = document.getElementById('advBleList');
+  if (!list.length) { el.innerHTML = `<div style="padding:10px;color:var(--text-muted);font-size:12px">No BLE ASCS devices cached.</div>`; return; }
+  el.innerHTML = list.map(s => `<div class="scan-row">
+    <div class="row" style="gap:8px;min-width:0">
+      <input type="checkbox" class="ble-chk" value="${s.idx}" />
+      <div style="min-width:0">
+        <div style="font-weight:500" class="ellip">${escHtml(s.name || s.bda)}</div>
+        <div style="font-size:12px;color:var(--text-sec)" class="num">${s.bda} · ${s.rssi} dBm ${s.has_ascs?'· ASCS':''} ${s.has_rsi?'· TWS':''}</div>
+      </div>
+    </div>
+    <button class="btn btn-sm btn-soft" onclick="rpc('ble_connect',{idx0:${s.idx},idx1:65535})">${t('btn_connect')}</button>
+  </div>`).join('');
+}
+async function applyBleCodec() {
+  await rpc('ble_set_codec', { codec:+document.getElementById('bleCodecSel').value, rate:+document.getElementById('bleRateSel').value, dur_code:+document.getElementById('bleDurSel').value, kbps:+document.getElementById('bleKbps').value });
+  toast(t('toast_applied'));
+}
+async function connectSelectedBlePair() {
+  const c = [...document.querySelectorAll('.ble-chk:checked')].map(x => +x.value);
+  if (!c.length) return toast('Check 1–2 BLE devices');
+  await rpc('ble_connect', { idx0: c[0], idx1: c.length >= 2 ? c[1] : 65535 });
+  toast('Connecting BLE...');
+}
+
+/* ==================== Firmware Flash ==================== */
+async function pickBinFile() { const r = await rpc('pick_bin_file'); if (r.ok && r.data?.path) document.getElementById('binPathInput').value = r.data.path; }
+function fillDefaultBin(w) { document.getElementById('binPathInput').value = w === 'tx' ? STATE.txBin : STATE.rxBin; }
+async function startFlash() {
+  const path = document.getElementById('binPathInput').value.trim(); if (!path) return toast('Select .bin');
+  document.getElementById('flashBtn').disabled = true;
+  const r = await rpc('flash_bin', { path, slot:+document.getElementById('slotSel').value, auto_iap:true });
+  if (!r.ok) { document.getElementById('flashBtn').disabled = false; toast(r.data?.err || 'Failed'); }
+}
+function onFlashProgress(m) {
+  document.getElementById('flashBar').style.width = m.pct + '%';
+  document.getElementById('flashStatus').textContent = `${m.pct}% — ${m.msg}`;
+  if (m.done) { document.getElementById('flashBtn').disabled = false; setTimeout(() => { refreshDevices(); pollOnce(true); }, 3500); }
+}
+
+function escHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function escJs(s) { return String(s).replace(/['\\]/g, '\\$&'); }
+
+window.addEventListener('resize', () => { if (STATE.view === 'dsp') drawActiveVisualizer(); });
+
+window.addEventListener('error', (e) => { try { toast('UI Error: ' + e.message); } catch {} });
+
+async function onAutostartToggle(el) {
+  const r = await rpc('set_autostart', { autostart: !!el.checked });
+  if (r.ok && r.data) {
+    el.checked = !!r.data.autostart;
+    toast(t('toast_applied'));
+  } else {
+    el.checked = !el.checked;
+    toast('Autostart update failed');
+  }
+}
+
+(async function boot() {
+  try {
+    setTheme('mint', false);
+    applyI18n();
+    const st = await rpc('get_app_settings');
+    if (st.ok && st.data) {
+      document.getElementById('trayModeChk').checked = !!st.data.close_to_tray;
+      document.getElementById('autostartChk').checked = !!st.data.autostart;
+      if (st.data.pc_name) STATE.pcName = st.data.pc_name;
+      if (st.data.theme) setTheme(st.data.theme, false);
+      if (st.data.lang) setLang(st.data.lang, false);
+    }
+    await refreshDevices();
+    await pollOnce(true);
+    setInterval(() => pollOnce(false), 600);
+  } catch (err) {
+    try { toast('Boot error: ' + err.message); } catch {}
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+*.exe
+/WebView2Loader.dll
+ui_html_embed.h
+dist/
+*.obj
+*.o
+*.pdb
+.vscode/
+.DS_Store
+Thumbs.db
