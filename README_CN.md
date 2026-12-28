@@ -8,6 +8,30 @@
 
 ---
 
+## 🖼️ 界面预览
+
+| 设备选择（TX / RX 多设备热切换） | 双模蓝牙与全编解码控制 |
+| :---: | :---: |
+| ![设备选择](screenshots/01_devices.png) | ![蓝牙与编码](screenshots/02_bluetooth.png) |
+
+| 黑白高对比度耳机编码能力 | 模块化 DSP V2.3 实时信号链 |
+| :---: | :---: |
+| ![耳机编码能力](screenshots/03_codec_caps.png) | ![DSP 信号链](screenshots/04_dsp_rack.png) |
+
+### 10 段 Cytomic TPT-SVF 参数均衡可视化（宽屏视图）
+![10 段 PEQ 伯德图](screenshots/05_dsp_peq_full.jpg)
+
+| 免驱 WinUSB 交互式 CLI 控制台 | 外观、零内存托盘与便携开机自启 |
+| :---: | :---: |
+| ![CLI 控制台](screenshots/06_console.png) | ![系统设置](screenshots/07_settings_general.png) |
+
+### 一键免拆 WinUSB IAP 固件升级
+<p align="center">
+  <img src="screenshots/08_settings_iap.png" alt="WinUSB IAP 固件升级" width="680"/>
+</p>
+
+---
+
 ## ✨ 核心特性
 
 - **免驱 WinUSB 直连（零串口抢占）**

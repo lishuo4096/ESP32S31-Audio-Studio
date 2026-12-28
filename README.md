@@ -8,6 +8,30 @@ Built with C++20 Win32 + Microsoft Edge WebView2 + driverless WinUSB, **ESP32-S3
 
 ---
 
+## 🖼️ UI Showcase
+
+| Device Selection (Multi-Dongle TX / RX) | Dual-Mode Bluetooth & Codec Control |
+| :---: | :---: |
+| ![Device Selection](screenshots/01_devices.png) | ![Bluetooth & Codec](screenshots/02_bluetooth.png) |
+
+| Monochrome Codec Capability Badges | Modular DSP V2.3 Signal Chain |
+| :---: | :---: |
+| ![Codec Capabilities](screenshots/03_codec_caps.png) | ![DSP Signal Chain](screenshots/04_dsp_rack.png) |
+
+### Interactive 10-Band Cytomic TPT-SVF PEQ (Widescreen)
+![10-Band PEQ Bode Plot](screenshots/05_dsp_peq_full.jpg)
+
+| Driverless WinUSB CLI Console | Appearance, Tray & Portable Autostart |
+| :---: | :---: |
+| ![CLI Console](screenshots/06_console.png) | ![Settings General](screenshots/07_settings_general.png) |
+
+### One-Click WinUSB IAP Firmware Updater
+<p align="center">
+  <img src="screenshots/08_settings_iap.png" alt="WinUSB IAP Firmware Updater" width="680"/>
+</p>
+
+---
+
 ## ✨ Key Highlights
 
 - **Zero-Driver WinUSB Direct Link (No COM Contention)**
