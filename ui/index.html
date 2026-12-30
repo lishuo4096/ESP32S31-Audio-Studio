@@ -1238,7 +1238,7 @@ const MOD_COLORS = {
 /* Must match bt_codec_kind_t in bt_a2dp_mgr.h verbatim:
  * 0=AUTO, 1=LDAC, 2=AAC, 3=SBC, 4=LHDCV5, 5=APTX_HD, 6=APTX, 7=APTX_LL */
 const CLASSIC_CODECS = ['Auto','LDAC','AAC','SBC','LHDC V5','aptX HD','aptX','aptX LL'];
-const RX_CODECS = ['None','SBC','AAC','LDAC','LHDC V5','aptX','aptX HD','aptX LL'];
+const RX_CODECS = ['SBC','AAC','LDAC','LHDC V5','aptX HD','aptX','aptX LL'];
 const BQ_TYPES = ['Peak','LowShelf','HighShelf','LPF','HPF','BPF','Notch','AllPass'];
 
 function switchView(v) {
@@ -1911,7 +1911,7 @@ function getLiveRackIoInfo() {
       rateTxt = rx.ble_rate ? `${(rx.ble_rate/1000).toFixed(1)}k` : '';
     } else if (rx.classic_conn) {
       peerName = rx.peer_name || rx.peer_bda || 'BT Source';
-      const map = { 1:'SBC', 2:'AAC', 3:'LDAC', 4:'LHDC5', 5:'APTX', 6:'APTXHD', 7:'APTXLL' };
+      const map = { 0:'SBC', 1:'AAC', 2:'LDAC', 3:'LHDC5', 4:'APTXHD', 5:'APTX', 6:'APTXLL' };
       codecKey = map[rx.classic_codec] || '';
       rateTxt = rx.bt_rate ? `${(rx.bt_rate/1000).toFixed(1)}k` : '';
     }
